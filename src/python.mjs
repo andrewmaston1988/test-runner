@@ -6,35 +6,9 @@
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-// Line-anchored, so a commented `# from x import y` cannot match even before
-// the comment strip. The parenthesised arm crosses newlines; the bare arm stops
-// at the end of the statement.
-const FROM_IMPORT = /^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n;]+)/gm;
-const PLAIN_IMPORT = /^[ \t]*import[ \t]+([^\n;]+)/gm;
-// The literal `importlib.import_module("a.b")` form. A variable name is left
-// unextracted, and makes its suite a scanner (see DIR_WALK in graph.mjs).
-const IMPORT_CALL = /\b(?:import_module|__import__)\s*\(\s*["']([\w.]+)["']/g;
-
-/** The names a `from x import (a, b as c)` statement brings in. Parens are
- *  stripped, `as` aliases discarded, and only identifier-shaped tokens kept, so
- *  a star or a stray bracket never becomes a module. */
-export function importedNames(text) {
-  return String(text)
-    .trim()
-    .replace(/^\(/, "")
-    .replace(/\)$/, "")
-    .split(",")
-    .map((item) => item.trim().split(/\s+as\s+/)[0].trim())
-    .filter((name) => /^[A-Za-z_]\w*$/.test(name));
-}
-
-/** The dotted module names a plain `import a.b, c as d` statement brings in. */
-function plainNames(text) {
-  return String(text)
-    .split(",")
-    .map((item) => item.trim().split(/\s+as\s+/)[0].trim())
-    .filter((name) => /^[A-Za-z_][\w.]*$/.test(name));
-}
+import { facts } from "./lex/analyse.mjs";
+import { lexPython } from "./lex/python.mjs";
+import { PYTHON_SPEC } from "./lex/specs.mjs";
 
 function modulePath(name) {
   return String(name).split(".").filter(Boolean).join("/");
@@ -117,47 +91,37 @@ function resolveName(name, index, relative) {
  *  literals and removes the file itself. */
 export function pythonEdges(file, text, index) {
   const out = new Set();
-  // A trailing comment must not swallow the statement after it, and Python has
-  // no `;` inside an import, so a split recovers two statements on one line.
-  const source = String(text).replace(/#.*$/gm, "").split(";").join("\n");
+  const { imports, literalLoads } = facts(lexPython(text).tokens, PYTHON_SPEC);
   const roots = index.pythonRoots || [""];
+  const addAgainstRoots = (name) => {
+    const rest = modulePath(name);
+    for (const root of roots) {
+      for (const target of resolveName(posix.join(root || ".", rest), index, false)) out.add(target);
+    }
+  };
 
-  FROM_IMPORT.lastIndex = 0;
-  let match;
-  while ((match = FROM_IMPORT.exec(source)) !== null) {
-    const spec = match[1] || "";
-    const module = spec.replace(/^\.+/, "");
-    const dots = spec.length - module.length;
+  for (const statement of imports) {
+    if (statement.kind === "import") {
+      for (const name of statement.names) addAgainstRoots(name);
+      continue;
+    }
+    const module = statement.module.replace(/^\.+/, "");
+    const dots = statement.module.length - module.length;
     const rest = modulePath(module);
-    const names = importedNames(match[2] || "");
     const bases = dots > 0
       ? [posix.join(climb(posix.dirname(file), dots - 1), rest)]
       : roots.map((root) => posix.join(root || ".", rest));
     for (const base of bases) {
       for (const target of resolveName(base, index, dots > 0)) out.add(target);
-      for (const name of names) {
+      for (const name of statement.names) {
         for (const target of resolveName(posix.join(base, name), index, dots > 0)) out.add(target);
       }
     }
   }
 
-  PLAIN_IMPORT.lastIndex = 0;
-  while ((match = PLAIN_IMPORT.exec(source)) !== null) {
-    for (const name of plainNames(match[1] || "")) {
-      const rest = modulePath(name);
-      for (const root of roots) {
-        for (const target of resolveName(posix.join(root || ".", rest), index, false)) out.add(target);
-      }
-    }
-  }
-
-  IMPORT_CALL.lastIndex = 0;
-  while ((match = IMPORT_CALL.exec(source)) !== null) {
-    const rest = modulePath(match[1]);
-    for (const root of roots) {
-      for (const target of resolveName(posix.join(root || ".", rest), index, false)) out.add(target);
-    }
-  }
+  // A literal `import_module("a.b")` is an edge exactly as a plain import is;
+  // a computed one has no edge, and makes its suite run whole (see graph.mjs).
+  for (const load of literalLoads) addAgainstRoots(load.module);
   return out;
 }
 

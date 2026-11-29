@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { importedNames, pythonEdges, pythonRootsFor, readPythonPath } from "../src/python.mjs";
+import { pythonEdges, pythonRootsFor, readPythonPath } from "../src/python.mjs";
 import { makeRepo, write } from "./helpers.mjs";
 
 const FILES = [
@@ -72,8 +72,6 @@ test("every ancestor __init__.py is an edge", () => {
 });
 
 test("multi-line parenthesised imports and as-aliases are read", () => {
-  assert.deepEqual(importedNames("(\n    cart,\n    widgets,\n)"), ["cart", "widgets"]);
-  assert.deepEqual(importedNames("total as t, other"), ["total", "other"]);
   const out = edges("tests/test_cart.py", "from shop import (\n    cart,\n    widgets,\n)\n");
   assert.ok(out.includes("src/shop/cart.py"));
   assert.ok(out.includes("src/shop/widgets.py"));
