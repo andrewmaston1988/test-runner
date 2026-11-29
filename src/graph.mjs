@@ -5,6 +5,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
+import { facts } from "./lex/analyse.mjs";
+import { lexPython } from "./lex/python.mjs";
+import { PYTHON_SPEC } from "./lex/specs.mjs";
 import { conftestsFor, pythonEdges } from "./python.mjs";
 
 /** Where `--wsl` puts the host's copy of this package inside the mirror. */
@@ -31,17 +34,51 @@ const ANY_LITERAL = /["']([^"'\n]+)["']/g;
 
 const MODULE_SUFFIXES = [".mjs", ".js", ".json", "/index.mjs", "/index.js"];
 
-// A test that walks a directory, or imports a name the graph cannot read, has
-// no literal to follow, so the graph cannot see what it depends on. One token
-// table, across the languages a consumer may mix.
+// A test that walks a directory has no literal to follow, so the graph cannot
+// see what it depends on. Python is read from tokens (`src/lex/`); this table
+// is every other language's, until each has a lexer of its own.
 // No `g` flag: a global regex carries `lastIndex` between calls.
-export const DIR_WALK = /\b(?:readdir(?:Sync)?|opendir(?:Sync)?|glob(?:Sync)?|globby|rglob|scandir|iglob|walkdir|os\.walk|DirAccess|Get-ChildItem|import_module|__import__|spec_from_file_location|runpy\.run_path|importlib\.util\.find_spec|pkgutil\.walk_packages)\b/;
+export const DIR_WALK = /\b(?:readdir(?:Sync)?|opendir(?:Sync)?|glob(?:Sync)?|globby|walkdir|DirAccess|Get-ChildItem)\b/;
 
-/** Whether a file's text walks directories, and so must run on any change in
- *  its package rather than only on what the graph reaches. */
-export function isScanner(text) {
-  return typeof text === "string" && DIR_WALK.test(text);
+// A selection asks for each file's facts in separate whole-suite passes
+// (scanners, walkers, computed loads), so facts are kept by file text and a file
+// is lexed once for them. Cleared past this size so a long process cannot grow it.
+const PYTHON_FACTS_MAX = 300;
+const pythonFactsByText = new Map();
+
+function pythonFacts(text) {
+  let found = pythonFactsByText.get(text);
+  if (found === undefined) {
+    const { tokens, incomplete } = lexPython(text);
+    found = { ...facts(tokens, PYTHON_SPEC), incomplete };
+    if (pythonFactsByText.size >= PYTHON_FACTS_MAX) pythonFactsByText.clear();
+    pythonFactsByText.set(text, found);
+  }
+  return found;
 }
+
+const isPython = (file) => file.endsWith(".py");
+const readable = (text) => typeof text === "string";
+
+/** Whether a file reads directories, so a change in its package may alter what
+ *  it sees. It adds itself to a selection; it does not widen the suite. */
+export function isWalker(file, text) {
+  if (!readable(text)) return false;
+  return isPython(file) ? pythonFacts(text).walkers.length > 0 : DIR_WALK.test(text);
+}
+
+/** Whether a file imports something the graph cannot name, so any change may
+ *  reach it and its whole suite must run. A Python file the lexer cannot finish
+ *  counts: what it imports past the break is unknown. A directory walk in any
+ *  other language still widens, as it did before Python had a lexer. */
+export function isComputedLoad(file, text) {
+  if (!readable(text)) return false;
+  if (!isPython(file)) return DIR_WALK.test(text);
+  const found = pythonFacts(text);
+  return found.incomplete || found.computedLoads.length > 0;
+}
+
+export const isScanner = (file, text) => isWalker(file, text) || isComputedLoad(file, text);
 
 function walk(rel, out, repoRoot, _readdirSync, skipDirs) {
   let entries;
