@@ -14,7 +14,9 @@ src/config.mjs          load, validate (field + fix + example), defaults
 src/select.mjs          diff selection: the rule engine, declared paths, Python reach, cargo claims
 src/select-glob.mjs     glob expansion from each glob's static prefix
 src/select-suite.mjs    suite shape: packages, homes, root, command and cargo keys
-src/graph.mjs           the repo-wide import graph, scanner detection, per-language dispatch
+src/graph.mjs           the repo-wide import graph, walker and computed-load detection, per-language dispatch
+src/lex/                Python tokens (python.mjs), the language-neutral facts read from them (analyse.mjs)
+                        and the Python spec as data (specs.mjs): imports, literal and computed loads, walkers
 src/python.mjs          Python imports resolved as pytest resolves them (roots, dots, conftest)
 src/crates.mjs          the cargo workspace graph from `cargo metadata`; the -p argv
 src/changed.mjs         the changed set and its base ref
@@ -68,4 +70,4 @@ The suite builds throwaway git repositories, so it needs a git identity (`user.n
 
 - **When spawning a user's command on Windows**: go through `commandSpawn`. Node refuses to spawn a `.cmd` without a shell (EINVAL), and `shell: true` would let an argument like `a && b` run a second command. `tests/spawn-command.win.test.mjs` covers both.
 - **When adding a `wsl.exe` call that runs something in the distro**: build the argv with `wslArgv`, which passes `-e` — an argv array executed with no shell. `--` hands the joined line to the distro's shell, which re-parses every argument; a PATH holding `Program Files (x86)` is a bash syntax error. The distro listing (`wsl.exe -l -q`) is the one bare call. The one `sh -c` (the `requires` check) runs a constant script and passes the tool name as `$1`. `tests/wsl.test.mjs` and `tests/wsl-exec.win.test.mjs` pin both.
-- **When changing how `src/select.mjs` treats a declared `paths` match or a scanner test**: keep both narrow. A `paths` match suppresses only the unattributed whole-suite fallback, never what the import graph selects, and scanner detection runs only for suites under `packages`. Widening either silently over- or under-selects in consumer repos; `tests/select-paths.test.mjs` pins both.
+- **When changing how `src/select.mjs` treats a declared `paths` match or a scanner test**: keep both narrow. A `paths` match suppresses only the unattributed whole-suite fallback, never what the import graph selects. A walker (a directory read) adds itself to a reached change, inside or outside `packages`; only a computed load, which can import anything, widens its suite (`wholeFor`). Widening either silently over- or under-selects in consumer repos; `tests/select-paths.test.mjs` and `tests/select-python.test.mjs` pin both.
