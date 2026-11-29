@@ -40,16 +40,21 @@ const MODULE_SUFFIXES = [".mjs", ".js", ".json", "/index.mjs", "/index.js"];
 // No `g` flag: a global regex carries `lastIndex` between calls.
 export const DIR_WALK = /\b(?:readdir(?:Sync)?|opendir(?:Sync)?|glob(?:Sync)?|globby|walkdir|DirAccess|Get-ChildItem)\b/;
 
-// `isWalker` and `isComputedLoad` ask for one file's facts in a row, so the last
-// text lexed is kept rather than lexed twice.
-let lastPython = { text: null, found: null };
+// A selection asks for each file's facts in separate whole-suite passes
+// (scanners, walkers, computed loads), so facts are kept by file text and a file
+// is lexed once for them. Cleared past this size so a long process cannot grow it.
+const PYTHON_FACTS_MAX = 300;
+const pythonFactsByText = new Map();
 
 function pythonFacts(text) {
-  if (lastPython.text !== text) {
+  let found = pythonFactsByText.get(text);
+  if (found === undefined) {
     const { tokens, incomplete } = lexPython(text);
-    lastPython = { text, found: { ...facts(tokens, PYTHON_SPEC), incomplete } };
+    found = { ...facts(tokens, PYTHON_SPEC), incomplete };
+    if (pythonFactsByText.size >= PYTHON_FACTS_MAX) pythonFactsByText.clear();
+    pythonFactsByText.set(text, found);
   }
-  return lastPython.found;
+  return found;
 }
 
 const isPython = (file) => file.endsWith(".py");
