@@ -199,3 +199,73 @@ test("a non-.py file a test names by literal is selectable", (t) => {
   const { entries } = select({ suites: [PY_SUITE], changed: [path], repoRoot: repo });
   assert.deepEqual(pairs(entries), [["tests/test_data.py", `changed: ${path}`]]);
 });
+
+// --- walkers add themselves; only a computed load widens a suite -------------
+
+
+test("a literal or constant module name narrows a root-homed suite", (t) => {
+  const repo = pythonFixture(t, { literal: true, constant: true });
+  const path = "src/shop/widgets.py";
+  const { entries } = select({ suites: [PY_SUITE], changed: [path], repoRoot: repo });
+  assert.deepEqual(pairs(entries), [
+    ["tests/test_cart.py", `changed: ${path}`],
+    ["tests/test_literal.py", `changed: ${path}`],
+  ]);
+  const legacy = select({ suites: [PY_SUITE], changed: ["src/shop/legacy.py"], repoRoot: repo });
+  const files = legacy.entries.map((entry) => entry.file);
+  assert.ok(files.includes("tests/test_constant.py"), files.join(","));
+  assert.ok(!files.includes("tests/test_data.py"), "the suite ran whole on a constant import");
+});
+
+test("a directory walker adds itself to a reached change and does not widen the suite", (t) => {
+  const repo = pythonFixture(t, { walker: true });
+  const path = "src/shop/pricing.py";
+  const { entries } = select({ suites: [PY_SUITE], changed: [path], repoRoot: repo });
+  assert.deepEqual(pairs(entries), [
+    ["tests/test_pricing.py", `changed: ${path}`],
+    ["tests/test_walker.py", `scanner: ${path}`],
+  ]);
+});
+
+test("a change no test reaches still runs a root-homed suite whole, walker or not", (t) => {
+  const repo = pythonFixture(t, { walker: true, literal: true });
+  const path = "src/shop/unreferenced.py";
+  write(repo, path, "X = 1\n");
+  const { entries } = select({ suites: [PY_SUITE], changed: [path], repoRoot: repo });
+  const expected = expandRun(PY_SUITE.runs[0], { repoRoot: repo });
+  assert.deepEqual(entries.map((entry) => entry.file).sort(), [...expected].sort());
+  assert.ok(entries.every((entry) => entry.why === `fallback: ${path}`), JSON.stringify(entries));
+});
+
+test("Markdown selects no walker", (t) => {
+  const repo = pythonFixture(t, { walker: true });
+  const { entries } = select({ suites: [PY_SUITE], changed: ["src/shop/README.md"], repoRoot: repo });
+  assert.deepEqual(entries, []);
+});
+
+test("a file the lexer cannot finish counts as a computed load, so the suite runs whole", (t) => {
+  const repo = pythonFixture(t, { incomplete: true });
+  const path = "src/shop/pricing.py";
+  const { entries } = select({ suites: [PY_SUITE], changed: [path], repoRoot: repo });
+  const expected = expandRun(PY_SUITE.runs[0], { repoRoot: repo });
+  assert.deepEqual(pairs(entries), expected.map((file) => [
+    file,
+    file === "tests/test_pricing.py" ? `changed: ${path}` : `fallback: ${path}`,
+  ]));
+});
+
+test("in a package, a reached change adds a computed-load test as a scanner", (t) => {
+  const repo = pythonFixture(t);
+  write(repo, "plugins/shop/src/m.py", "VALUE = 1\n");
+  write(repo, "plugins/shop/src/other.py", "OTHER = 1\n");
+  write(repo, "plugins/shop/tests/test_m.py", "from plugins.shop.src import m\n");
+  write(repo, "plugins/shop/tests/test_other.py", "from plugins.shop.src import other\n");
+  write(repo, "plugins/shop/tests/test_dyn.py", "import importlib\n\n\ndef test_dyn(n):\n    importlib.import_module(n)\n");
+  const suite = { name: "shop", runs: [{ cwd: ".", globs: ["plugins/shop/tests/test_*.py"], timeoutMs: 600000 }] };
+  const path = "plugins/shop/src/m.py";
+  const { entries } = select({ suites: [suite], changed: [path], repoRoot: repo, config: configOf([suite]) });
+  assert.deepEqual(pairs(entries), [
+    ["plugins/shop/tests/test_dyn.py", `scanner: ${path}`],
+    ["plugins/shop/tests/test_m.py", `changed: ${path}`],
+  ]);
+});

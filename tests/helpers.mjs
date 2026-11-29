@@ -294,10 +294,17 @@ export function powershellFixture(t) {
  *  `tests/`, two conftests, a data file a test names by literal, and a `.mjs`
  *  test so a second suite can reach nothing. `scanner` adds a test with a
  *  computed import, which turns its whole suite into a whole-run suite.
+ *  `literal` and `constant` add tests whose dynamic import names its module
+ *  literally or through a top-level constant, so they narrow; `walker` adds a
+ *  test that walks a directory, which adds itself to a reached change.
+ *  `incomplete` adds a test the lexer cannot finish, which counts as computed.
  *  `sysPath` adds a test that reaches `shop.pricing` only through
  *  `sys.path.insert`; `offRoot` adds a `lib/json.py` no root names and the test
  *  that imports it. */
-export function pythonFixture(t, { scanner = false, sysPath = false, offRoot = false } = {}) {
+export function pythonFixture(t, {
+  scanner = false, literal = false, constant = false, walker = false, incomplete = false,
+  sysPath = false, offRoot = false,
+} = {}) {
   const repo = makeRepo(t);
   const files = {
     "pyproject.toml": '[tool.pytest.ini_options]\npythonpath = ["src"]\ntestpaths = ["tests"]\n',
@@ -323,6 +330,21 @@ export function pythonFixture(t, { scanner = false, sysPath = false, offRoot = f
   if (scanner) {
     files["tests/test_dynamic.py"] =
       "import importlib\n\n\ndef test_dynamic(name):\n    importlib.import_module(name)\n";
+  }
+  if (literal) {
+    files["tests/test_literal.py"] =
+      'import importlib\n\n\ndef test_literal():\n    importlib.import_module("shop.widgets")\n';
+  }
+  if (constant) {
+    files["tests/test_constant.py"] =
+      'from importlib import import_module\n\nMOD = "shop.legacy"\n\n\ndef test_constant():\n    import_module(MOD)\n';
+  }
+  if (walker) {
+    files["tests/test_walker.py"] =
+      'from pathlib import Path\n\n\ndef test_walker():\n    list(Path("src").rglob("*.py"))\n';
+  }
+  if (incomplete) {
+    files["tests/test_broken.py"] = "def test_broken():\n    name = 'never closed\n";
   }
   if (sysPath) {
     files["tests/test_syspath.py"] =

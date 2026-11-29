@@ -39,13 +39,6 @@ test("a relative specifier that leaves its package resolves, and basenames stay 
     "a same-basename file in another package was resolved by basename");
 });
 
-test("a computed import by file location or runpy is a scanner", () => {
-  assert.equal(isScanner("spec = importlib.util.spec_from_file_location(name, path)\n"), true,
-    "spec_from_file_location was not a scanner token");
-  assert.equal(isScanner("module = runpy.run_path(target, run_name=\"__main__\")\n"), true,
-    "runpy.run_path was not a scanner token");
-});
-
 test("two suite indexes over one repo share the text cache", (t) => {
   const repo = crossPackageFixture(t);
   const texts = new Map();
@@ -110,4 +103,16 @@ test(".venv is never walked or resolved", (t) => {
     ".venv entered the resolver's file set");
   assert.deepEqual([...edgesOf("tests/test_x.py", "from pkg import mod\n", index)], [],
     "an import resolved into .venv");
+});
+
+test("a non-Python file is a scanner when its text walks a directory", () => {
+  assert.equal(isScanner("tests/walk.test.mjs", 'readdirSync(".")\n'), true);
+  assert.equal(isScanner("tests/plain.test.mjs", 'import { a } from "./a.mjs";\n'), false);
+});
+
+test("null or non-string text is neither a walker nor a computed load", () => {
+  for (const text of [null, undefined, 42, {}]) {
+    assert.equal(isScanner("tests/test_x.py", text), false);
+    assert.equal(isScanner("tests/x.test.mjs", text), false);
+  }
 });

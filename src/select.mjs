@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 
 import { cargoSelection } from "./crates.mjs";
 import { CONFIG_NAME } from "./config.mjs";
-import { closureOf, isScanner, makeIndex, pyClosure, repoFiles, skipDirsFor } from "./graph.mjs";
+import { closureOf, isComputedLoad, isScanner, isWalker, makeIndex, pyClosure, repoFiles, skipDirsFor } from "./graph.mjs";
 import { pythonRootsFor, readPythonPath } from "./python.mjs";
 import { anyGlob, expandRun, runCwdRel } from "./select-glob.mjs";
 import { commandKey, crateKey, packageOf, suiteFiles, suiteHomeDirs, suitePackages, suiteRoot } from "./select-suite.mjs";
@@ -128,16 +128,21 @@ export function select({
   // from the outside, so the sweep works on files.
   const pyFilesFor = (suite) => filesFor(suite).filter((file) => file.endsWith(".py"));
   const pySuites = suites.filter((suite) => pyFilesFor(suite).length > 0);
-  // The walker verdict is a property of the file, so it is computed once per
+  // A file's verdicts are properties of the file, so each is computed once per
   // suite per diff rather than once per changed path.
-  const scannersCache = new Map();
-  const scannersFor = (suite) => {
-    if (!scannersCache.has(suite.name)) {
-      const index = indexFor(suite);
-      scannersCache.set(suite.name, filesFor(suite).filter((file) => isScanner(index.read(file))));
-    }
-    return scannersCache.get(suite.name);
+  const filesWhere = (predicate) => {
+    const cache = new Map();
+    return (suite) => {
+      if (!cache.has(suite.name)) {
+        const index = indexFor(suite);
+        cache.set(suite.name, filesFor(suite).filter((file) => predicate(file, index.read(file))));
+      }
+      return cache.get(suite.name);
+    };
   };
+  const scannersFor = filesWhere(isScanner); // walkers and computed loads
+  const walkersFor = filesWhere(isWalker);
+  const computedFor = filesWhere(isComputedLoad);
 
   const why = new Map();
   const add = (suite, file, reason) => {
@@ -170,10 +175,11 @@ export function select({
     path, indexFor, filesFor: pyFilesFor, closure: pyClosure, add,
   });
   /** A whole-suite fallback, gated per suite: one suite reaching the change says
-   *  nothing about whether another can, and a suite holding a scanner cannot be
-   *  narrowed at all because the graph cannot see what that test imports. */
+   *  nothing about whether another can, and a suite holding a computed load
+   *  cannot be narrowed at all because the graph cannot see what that test
+   *  imports. A walker only reads files, so it adds itself instead. */
   const wholeFor = (suite, path, reached) => {
-    if (!reached.has(suite.name) || scannersFor(suite).length > 0) addWide(suite, path);
+    if (!reached.has(suite.name) || computedFor(suite).length > 0) addWide(suite, path);
   };
 
   const byPackage = new Map();
@@ -288,8 +294,13 @@ export function select({
       if (!path.endsWith(".md")) {
         for (const suite of owners) {
           if (claimedBy.has(suite.name)) continue;
-          if (pathsMode(suite)) addWide(suite, path);
-          else wholeFor(suite, path, pyReached);
+          if (pathsMode(suite)) {
+            addWide(suite, path);
+            continue;
+          }
+          wholeFor(suite, path, pyReached);
+          // After the verdict, so a suite run whole keeps its fallback reason.
+          for (const file of walkersFor(suite)) add(suite, file, `scanner: ${path}`);
         }
       }
     } else if (claimedBy.size === 0 && attributed.size === 0 && pyReached.size === 0 && !path.endsWith(".md")) {
