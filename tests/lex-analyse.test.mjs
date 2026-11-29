@@ -130,6 +130,41 @@ test("code inside a plain string or a comment is nothing", () => {
   }
 });
 
+test("a loader named without a call is a computed load", () => {
+  for (const source of [
+    "import importlib\nmods = map(importlib.import_module, names)\n",
+    "import importlib\nload = importlib.import_module\nload(x)\n",
+    "fn(__import__)\n",
+    "from importlib import import_module\nmods = list(map(import_module, names))\n",
+    "import importlib as il\nload = il.import_module\n",
+  ]) {
+    assert.ok(computed(source) >= 1, `${JSON.stringify(source)} was not computed`);
+  }
+});
+
+test("a walker named without a call is a walker", () => {
+  assert.ok(walkers("import os\nrun(os.walk, root)\n").includes("os.walk"));
+  assert.ok(walkers("import os\nscan = os.listdir\n").includes("os.listdir"));
+  assert.ok(walkers("lists = map(p.glob, patterns)\n").includes(".glob"));
+});
+
+test("an import statement or a definition alone names no loader or walker", () => {
+  for (const source of [
+    "from importlib import import_module\n",
+    "import importlib\n",
+    "import importlib.util\nfrom importlib.util import find_spec\n",
+    "from importlib import (\n    import_module,\n    invalidate_caches,\n)\n",
+    "from os import walk\nimport os\n",
+    "def import_module(): ...\n",
+    "class walk:\n    pass\n",
+    "def f():\n    pass\nself.import_module = f\nobj.rglob = f\n",
+    "g(import_module=1)\n",
+  ]) {
+    const found = factsOf(source);
+    assert.deepEqual([found.computedLoads, found.walkers], [[], []], `${JSON.stringify(source)}: ${JSON.stringify(found)}`);
+  }
+});
+
 test("directory walkers are read; a tree walk is not one", () => {
   for (const [source, name] of [
     ["os.walk(p)\n", "os.walk"],

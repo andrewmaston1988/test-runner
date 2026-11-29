@@ -74,6 +74,27 @@ export function callsTo(tokens, names, { aliases, definitions }) {
   return out;
 }
 
+/** Every bare reference to a callee in `names`: the same match as `callsTo`, at
+ *  a name that is not called (`map(importlib.import_module, xs)`, `load =
+ *  os.walk`), so the callee can run where this file never shows it. A name in an
+ *  import statement (`scope.imported`, token indices), after a definition
+ *  keyword, or written to (`x.walk = f`, `f(walk=1)`) is no reference. */
+export function referencesTo(tokens, names, { aliases, definitions, imported }) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].kind !== KINDS.name || imported.has(i)) continue;
+    const next = tokens[i + 1];
+    if (isPunct(next, "(") || isPunct(next, ".") || isPunct(next, "=")) continue;
+    const { start, parts, receiverUnknown } = chainAt(tokens, i);
+    const before = tokens[start - 1];
+    if (before && before.kind === KINDS.name && definitions.includes(before.text)) continue;
+    const resolved = resolveParts(parts, receiverUnknown, aliases);
+    const name = firstMatch(names, parts, resolved, receiverUnknown);
+    if (name !== null) out.push({ index: i, name, line: tokens[i].line });
+  }
+  return out;
+}
+
 /** The tokens of argument `n` of the call whose `(` sits at `open`. */
 function argAt(tokens, open, n) {
   const out = [];
@@ -257,11 +278,16 @@ function readFrom(tokens, i, keywords) {
   return { module, items: readItems(read, keywords, false), end: read.index };
 }
 
-/** Every import statement, and the import aliases that rename a callee:
- *  `from importlib import import_module as load` binds `load`. */
+/** Every import statement, the import aliases that rename a callee
+ *  (`from importlib import import_module as load` binds `load`), and the indices
+ *  of the tokens the statements cover. */
 function readImports(tokens, keywords) {
   const imports = [];
   const aliases = new Map();
+  const imported = new Set();
+  const cover = (from, to) => {
+    for (let j = from; j < to; j++) imported.add(j);
+  };
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     if (token.kind !== KINDS.name || !atStatementStart(tokens, i, true)) continue;
@@ -275,6 +301,7 @@ function readImports(tokens, keywords) {
           aliases.set(alias ?? name, read.module === "" ? name : `${read.module}.${name}`);
         }
       }
+      cover(i, read.end);
       i = read.end - 1;
     } else if (token.text === keywords.import) {
       const read = cursor(tokens, i + 1);
@@ -283,10 +310,11 @@ function readImports(tokens, keywords) {
       for (const { name, alias } of items) {
         if (alias !== null) aliases.set(alias, name);
       }
+      cover(i, read.index);
       i = read.index - 1;
     }
   }
-  return { imports, aliases };
+  return { imports, aliases, imported };
 }
 
 // --- Strings that hold code --------------------------------------------------
@@ -343,9 +371,9 @@ function literalModule(tokens, index, loader, consts, spec) {
  *  A literal load names a module the graph can follow; a computed load can
  *  import anything; a walker reads a directory. */
 export function facts(tokens, spec) {
-  const { imports, aliases } = readImports(tokens, spec.importKeywords);
+  const { imports, aliases, imported } = readImports(tokens, spec.importKeywords);
   const consts = constants(tokens, spec);
-  const scope = { aliases, definitions: spec.definitions };
+  const scope = { aliases, definitions: spec.definitions, imported };
   const loaders = new Map(spec.loaders.map((loader) => [loader.name, loader]));
   const literalLoads = [];
   const computedLoads = [];
@@ -357,6 +385,11 @@ export function facts(tokens, spec) {
     else literalLoads.push({ line: call.line, module });
   }
   for (const call of callsTo(tokens, spec.walkers, scope)) walkers.push({ line: call.line, name: call.name });
+
+  // A loader or walker passed or stored without a call can run anywhere, so it
+  // is a computed load or a walker whatever its arguments would have been.
+  for (const ref of referencesTo(tokens, [...loaders.keys()], scope)) computedLoads.push({ line: ref.line, name: ref.name });
+  for (const ref of referencesTo(tokens, spec.walkers, scope)) walkers.push({ line: ref.line, name: ref.name });
 
   // A string that interpolates code is read as text: a loader there is a
   // computed load and a walker there is a walker, so it over-selects.
