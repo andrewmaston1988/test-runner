@@ -134,7 +134,7 @@ Rules 2, 5 and 6 add to 3-7 rather than replacing them: a declared `paths` match
 A scanner is detected from the test's text, not its name: a test whose source contains a directory-walking token (`readdirSync`, `glob`, `opendir`, `Get-ChildItem` and similar) is selected by any change in its package, because it reads whatever it finds. Two boundaries:
 
 - **Markdown never selects a scanner.** The walker's output is not assumed to depend on documentation.
-- **Inside or outside `packages`, a walker adds itself.** A test that walks a directory is added to every reached change, so a walker that reads `src/` still runs once the suite narrows. It does not widen the suite: only a computed import does. A change no test reaches still runs a root-homed suite whole.
+- **Inside or outside `packages`, a walker adds itself.** A test that walks a directory is added to every reached change, so a walker that reads `src/` still runs once the suite narrows. In Python files it does not widen the suite: only a computed import does; a directory walk in any other language still widens its suite outside `packages`. A change no test reaches still runs a root-homed suite whole.
 
 PowerShell `.ps1` targets need no runner support:
 

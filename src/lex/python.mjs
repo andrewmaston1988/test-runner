@@ -1,12 +1,7 @@
 // The Python lexer: source text to tokens (see tokens.mjs for the shape).
-//
-// It covers the string forms Python has -- `'`, `"`, triple quotes, the
-// prefixes r b u f rb br fr rf in any case, backslash escapes -- implicit line
-// joins inside brackets, `\` continuations, and indent/dedent so "top level" is
-// decidable. `;` is a punct token: the analysis treats it as a statement end.
-//
-// An f-string is one `string` token with `plain: false` that keeps its raw
-// text; its brace expressions are not lexed here.
+// Indent/dedent tokens make "top level" decidable; `;` is a punct token the
+// analysis reads as a statement end. An f-string is one `plain: false` string
+// token keeping its raw text: its brace expressions are not lexed here.
 
 import { KINDS, makeToken } from "./tokens.mjs";
 

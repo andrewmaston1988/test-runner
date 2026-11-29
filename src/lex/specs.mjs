@@ -1,10 +1,7 @@
 // The per-language spec `facts()` reads: names as data, so a new language adds
-// a spec and a lexer and leaves the analysis alone.
-//
-// `walkers` and loader `name`s are dotted callee suffixes: `os.walk` matches
-// `os.walk(` however it is reached, an alias resolved. A leading dot (`.glob`)
-// is a method on any receiver. A loader's `arg` is the index of its module-name
-// argument, or null when it loads from a path and so can never be literal.
+// a spec and a lexer and leaves the analysis alone. Walker and loader names are
+// dotted callee suffixes (`os.walk`, alias resolved); a leading dot (`.glob`) is
+// a method on any receiver. A loader's `arg` is its module-name argument index.
 
 export const PYTHON_SPEC = {
   // Keywords the import statements are read from.

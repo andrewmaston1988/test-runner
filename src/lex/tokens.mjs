@@ -1,13 +1,6 @@
-// The token shape every lexer returns, and a cursor over a token list.
-//
-// A token is `{ kind, text, value, plain, line }`. `kind` is one of KINDS;
-// comments are dropped. `value` is a string's decoded content, null otherwise.
-// `plain` is false for anything that is not a constant string -- an f-string
-// here, a template with `${}` or a PowerShell `"$x"` in later languages.
-//
-// A lexer never throws. On input it cannot lex it returns the tokens it has,
-// plus `incomplete: true`, and the caller treats the file as a computed load:
-// over-selection, never a drop.
+// A lexer never throws: input it cannot lex returns `incomplete: true` and the
+// caller treats the file as a computed load, so it over-selects, never drops.
+// `plain` is false for any string that is not a constant (an f-string).
 
 export const KINDS = Object.freeze({
   name: "name",
