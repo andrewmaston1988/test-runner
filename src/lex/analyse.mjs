@@ -108,48 +108,102 @@ export function literalCall(tokens, i, arg) {
 
 // --- Constants ---------------------------------------------------------------
 
-/** Where the value of the assignment statement at name token `i` begins, and
- *  whether it is a plain `=` (an augmented one counts as an assignment but
- *  never makes a constant). Null when the statement assigns nothing. */
-function assignmentAt(tokens, i) {
+/** Where the value of the plain `=` assignment statement at name token `i`
+ *  begins, or null when the statement is not one. */
+function assignedAt(tokens, i) {
   const next = tokens[i + 1];
-  if (isPunct(next, "=")) return { at: i + 2, plain: true };
-  if (next && next.kind === KINDS.punct && AUGMENTED.test(next.text)) return { at: i + 2, plain: false };
+  if (isPunct(next, "=")) return i + 2;
   if (!isPunct(next, ":")) return null;
   for (let j = i + 2; j < tokens.length && tokens[j].kind !== KINDS.newline; j++) {
-    if (isPunct(tokens[j], "=")) return { at: j + 1, plain: true };
+    if (isPunct(tokens[j], "=")) return j + 1;
   }
   return null;
 }
 
+/** Counts every place `tokens` binds a name, anywhere in the file: assignment
+ *  and unpacking targets, augmented and walrus targets, `for` and `as` names,
+ *  imports, `global`, parameters, and def and class names. A name inside a
+ *  target that only reads it (`x[N] = 1`) counts too: over-counting only costs
+ *  a constant, never a test. */
+function bindingCounts(tokens, spec) {
+  const counts = new Map();
+  const bind = (token) => counts.set(token.text, (counts.get(token.text) ?? 0) + 1);
+  const bindRange = (from, to) => {
+    for (let j = from; j < to; j++) if (tokens[j].kind === KINDS.name) bind(tokens[j]);
+  };
+  const lineEnd = (from) => {
+    let j = from;
+    while (j < tokens.length && !BREAKS.has(tokens[j].kind) && !isPunct(tokens[j], ";")) j++;
+    return j;
+  };
+  // Names that open a parameter list item: right after the opener, `,`, `*`, `**`.
+  const bindParams = (from, closes) => {
+    let depth = 0;
+    for (let j = from; j < tokens.length && !BREAKS.has(tokens[j].kind); j++) {
+      const token = tokens[j];
+      if (token.kind === KINDS.punct && "([{".includes(token.text)) depth++;
+      else if (token.kind === KINDS.punct && ")]}".includes(token.text)) depth--;
+      if (depth < 0 || (depth === 0 && isPunct(token, closes))) return;
+      const before = tokens[j - 1];
+      if (depth === 0 && token.kind === KINDS.name && (j === from || isPunct(before, ",") || isPunct(before, "*") || isPunct(before, "**"))) bind(token);
+    }
+  };
+  const { as, from, import: importWord } = spec.importKeywords;
+  const { loop, loopEnd, lambda, scoped } = spec.bindings;
+  let depth = 0;
+  let segment = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (BREAKS.has(token.kind) || (depth === 0 && isPunct(token, ";"))) {
+      segment = i + 1;
+      continue;
+    }
+    if (token.kind === KINDS.punct) {
+      if ("([{".includes(token.text)) depth++;
+      else if (")]}".includes(token.text)) depth--;
+      else if (depth === 0 && (token.text === "=" || AUGMENTED.test(token.text))) {
+        bindRange(segment, i);
+        if (token.text === "=") segment = i + 1;
+      } else if (token.text === ":=") bindRange(i - 1, i);
+      continue;
+    }
+    if (token.kind !== KINDS.name) continue;
+    const before = tokens[i - 1];
+    if (before && before.kind === KINDS.name && spec.definitions.includes(before.text)) bind(token);
+    if (spec.definitions.includes(token.text) && isPunct(tokens[i + 2], "(")) bindParams(i + 3, ")");
+    if (token.text === lambda) bindParams(i + 1, ":");
+    if (token.text === as) bindRange(i + 1, isName(tokens[i + 1]) ? i + 2 : lineEnd(i + 1));
+    if (token.text === loop) {
+      let j = i + 1;
+      while (j < tokens.length && !BREAKS.has(tokens[j].kind) && !isName(tokens[j], loopEnd)) j++;
+      bindRange(i + 1, j);
+    }
+    if (!atStatementStart(tokens, i, false)) continue;
+    if (token.text === importWord || token.text === from || scoped.includes(token.text)) bindRange(i + 1, lineEnd(i));
+  }
+  return counts;
+}
+
 /** Top-level `NAME = "<plain string>"` with nothing after the string on its
- *  line, as a name-to-value map. A name assigned more than once, or anywhere but
- *  top level, is not a constant. One hop: no chains. */
-export function constants(tokens) {
-  const seen = new Map();
+ *  line, as a name-to-value map. A name bound anywhere else, in any way, is not
+ *  a constant (see `bindingCounts`). One hop: no chains. */
+export function constants(tokens, spec) {
+  const values = new Map();
   let level = 0;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     if (token.kind === KINDS.indent) level++;
     else if (token.kind === KINDS.dedent) level--;
     if (token.kind !== KINDS.name || !atStatementStart(tokens, i, false)) continue;
-    const assignment = assignmentAt(tokens, i);
-    if (assignment === null) continue;
-    const entry = seen.get(token.text) ?? { count: 0, value: null };
-    entry.count++;
-    const value = tokens[assignment.at];
-    const after = tokens[assignment.at + 1];
+    const at = assignedAt(tokens, i);
+    if (at === null || level !== 0) continue;
+    const value = tokens[at];
+    const after = tokens[at + 1];
     const ends = !after || after.kind === KINDS.newline || isPunct(after, ";");
-    if (assignment.plain && level === 0 && value && value.kind === KINDS.string && value.plain && ends) {
-      entry.value = value.value;
-    }
-    seen.set(token.text, entry);
+    if (value && value.kind === KINDS.string && value.plain && ends) values.set(token.text, value.value);
   }
-  const out = new Map();
-  for (const [name, entry] of seen) {
-    if (entry.count === 1 && entry.value !== null) out.set(name, entry.value);
-  }
-  return out;
+  const counts = bindingCounts(tokens, spec);
+  return new Map([...values].filter(([name]) => counts.get(name) === 1));
 }
 
 // --- Imports -----------------------------------------------------------------
@@ -290,7 +344,7 @@ function literalModule(tokens, index, loader, consts, spec) {
  *  import anything; a walker reads a directory. */
 export function facts(tokens, spec) {
   const { imports, aliases } = readImports(tokens, spec.importKeywords);
-  const consts = constants(tokens);
+  const consts = constants(tokens, spec);
   const scope = { aliases, definitions: spec.definitions };
   const loaders = new Map(spec.loaders.map((loader) => [loader.name, loader]));
   const literalLoads = [];

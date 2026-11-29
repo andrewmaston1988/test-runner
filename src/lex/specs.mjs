@@ -11,6 +11,8 @@ export const PYTHON_SPEC = {
   importKeywords: { from: "from", import: "import", as: "as" },
   // A name after one of these is a definition, not a call.
   definitions: ["def", "class"],
+  // Keywords that bind a name besides `=`: a loop target ends at `in`.
+  bindings: { loop: "for", loopEnd: "in", lambda: "lambda", scoped: ["global", "nonlocal"] },
   // How a non-plain string holds code: Python's f-string braces.
   interpolation: "braces",
   // A literal that is not shaped like a module name is not followed: it counts

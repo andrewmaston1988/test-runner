@@ -68,7 +68,25 @@ test("a top-level string constant resolves one hop; reassigned or local ones are
   assert.equal(computed('A = "a"\nB = A\nimport_module(B)\n'), 1, "a chain of constants");
   assert.equal(computed("import_module(PROOF_MOD)\n"), 1, "never assigned");
   assert.deepEqual(literal('PROOF_MOD: str = "a.b"\nimport_module(PROOF_MOD)\n'), ["a.b"], "annotated");
-  assert.equal(constants(lexPython('A = "a"; B = "b"\nC == "c"\n').tokens).size, 2);
+  assert.equal(constants(lexPython('A = "a"; B = "b"\nC == "c"\n').tokens, PYTHON_SPEC).size, 2);
+});
+
+test("any other binding of the name, anywhere, makes the constant computed", () => {
+  const rebound = (rebind) => `PROOF_MOD = "a"\n${rebind}\nimport_module(PROOF_MOD)\n`;
+  assert.equal(computed(rebound('for PROOF_MOD in ["b"]:\n    pass')), 1, "for target");
+  assert.equal(computed(rebound('with open(p) as PROOF_MOD:\n    pass')), 1, "with ... as");
+  assert.equal(computed(rebound('PROOF_MOD, other = "b", "c"')), 1, "tuple unpack");
+  assert.equal(computed(rebound('[PROOF_MOD, other] = "b", "c"')), 1, "list unpack");
+  assert.equal(computed(rebound('PROOF_MOD += "b"')), 1, "augmented");
+  assert.equal(computed(rebound("if (PROOF_MOD := get()):\n    pass")), 1, "walrus");
+  assert.equal(computed(rebound('def f():\n    global PROOF_MOD\n    PROOF_MOD = "b"')), 1, "global rebind");
+  assert.equal(computed(rebound("def f(PROOF_MOD):\n    pass")), 1, "parameter");
+  assert.equal(computed(rebound("g = lambda PROOF_MOD: 1")), 1, "lambda parameter");
+  assert.equal(computed(rebound("import other as PROOF_MOD")), 1, "import as");
+  assert.equal(computed(rebound("def PROOF_MOD():\n    pass")), 1, "def name");
+  assert.equal(computed(rebound("class PROOF_MOD:\n    pass")), 1, "class name");
+  assert.equal(computed(rebound('other = PROOF_MOD = "b"')), 1, "chained assignment");
+  assert.deepEqual(literal(rebound("f(PROOF_MOD)\nprint(PROOF_MOD.upper())")), ["a"], "only reads");
 });
 
 test("an import alias renames the callee before it is matched", () => {
