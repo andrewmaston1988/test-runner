@@ -135,7 +135,7 @@ test("a non-string input is lexed as text and never throws", () => {
 });
 
 test("the cursor peeks, advances and skips newlines", () => {
-  const read = cursor(lexPython("a\n\nb\n").tokens);
+  const read = cursor(lexPython("a\n\nb\n").tokens, 0);
   assert.equal(read.peek().text, "a");
   assert.equal(read.peek(1).kind, "newline");
   assert.equal(read.next().text, "a");

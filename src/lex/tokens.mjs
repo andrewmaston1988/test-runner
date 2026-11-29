@@ -23,10 +23,11 @@ export function makeToken(kind, text, line, { value = null, plain = false } = {}
   return { kind, text, value, plain, line };
 }
 
-/** A read cursor over a token list. `peek(n)` looks ahead without moving and
- *  returns null past the end, so a caller never indexes out of range. */
-export function cursor(tokens) {
-  let at = 0;
+/** A read cursor over a token list, from index `start`. `peek(n)` looks ahead
+ *  without moving and returns null past the end, so a caller never indexes out
+ *  of range. */
+export function cursor(tokens, start) {
+  let at = start;
   return {
     get index() { return at; },
     peek(n = 0) { return at + n < tokens.length ? tokens[at + n] : null; },
