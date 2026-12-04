@@ -57,7 +57,7 @@ test("a file's line streams on test:complete, ahead of a slower file's detail", 
   assert.notEqual(fastLine, -1, out);
   assert.notEqual(slowLine, -1, out);
   assert.ok(fastLine < slowLine, `b-fast printed at ${fastLine}, a-slow at ${slowLine}\n${out}`);
-  assert.match(rows[fastLine], /b-fast\.test\.mjs \(1 tests\) {2}0\.8s$/);
+  assert.match(rows[fastLine], /b-fast\.test\.mjs \(1 tests\) 827ms$/);
 });
 
 // --- A2 --------------------------------------------------------------------
@@ -102,7 +102,7 @@ test("the heartbeat sleep drops its abort listener once it fires", async () => {
 test("an idle source gets a heartbeat naming the running file, and close settles the sleep", async (t) => {
   const root = makeRoot(t);
   const file = join(root, "tests", "a.test.mjs");
-  const env = envFor(root);
+  const env = envFor(root, { TEST_REPORTER: "agent" });
 
   const clock = fakeClock();
   let calls = 0;
@@ -235,8 +235,8 @@ test("--reporter overrides agent detection in both directions", async (t) => {
     createReporter({ env: envFor(root, { CLAUDECODE: "1", TEST_REPORTER: "default" }), sleep: neverSleep }),
     source(),
   );
-  assert.match(forcedDefault, /^✓ tests\/pass\.test\.mjs \(1 tests\) {2}0\.1s$/m);
-  assert.match(forcedDefault, /^totals:/m);
+  assert.match(forcedDefault, /^✓ tests\/pass\.test\.mjs \(1 tests\) 60ms$/m);
+  assert.match(forcedDefault, /^1 passed, 0 failed, 0 skipped, 60ms$/m);
 
   const forcedAgent = await drain(
     createReporter({ env: envFor(root, { TEST_REPORTER: "agent" }), sleep: neverSleep }),
@@ -264,4 +264,23 @@ test("the end block lists the 10 slowest tests, slowest first", async (t) => {
     rows.map((row) => Number(/(\d+)ms/.exec(row)[1])),
     [2300, 2200, 2100, 2000, 1900, 1800, 1700, 1600, 1500, 1400],
   );
+});
+
+test("TEST_TTY streams live rows, rewrites the file header in place, and counts untyped test events", async (t) => {
+  const root = makeRoot(t);
+  const file = join(root, "tests", "live.test.mjs");
+  const untyped = { type: "test:pass", data: { file, name: "plain test", nesting: 0, details: { duration_ms: 12 } } };
+  const out = await drain(
+    createReporter({ env: envFor(root, { TEST_TTY: "1" }), sleep: neverSleep }),
+    events([
+      dequeue(file),
+      start(file, "plain test", 0),
+      untyped,
+      complete(file, { ms: 25 }),
+      summary({ tests: 1, passed: 1, failed: 0, skipped: 0, todo: 0 }, 25),
+    ]),
+  );
+  assert.match(out, /^⠋ tests\/live\.test\.mjs$/m);
+  assert.match(out, /^  ✓ plain test {2}12ms$/m);
+  assert.ok(out.includes("\x1b[2A\r\x1b[2K✓ tests/live.test.mjs (1 tests) 25ms\x1b[2B\r"), out);
 });

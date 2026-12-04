@@ -32,7 +32,7 @@ test("a degraded metadata read prints one labelled notice and still selects the 
   const repo = cargoRepo(t, ["crates/alpha/src/lib.rs", "crates/beta/src/lib.rs"]);
   const stub = cliSpawnSync(repo, { fail: 1 });
   const out = capture();
-  const code = await main(["--list"], {
+  const code = await main(["--list", "--reporter=agent"], {
     cwd: repo, _config: cargoConfig(true), _spawnSync: stub.spawnSync, _spawn: stubSpawn().spawn,
     _log: out.log, _err: out.err,
   });
@@ -50,7 +50,7 @@ test("the notice names an unlabelled run by its suite alone, once per entry", as
   const repo = cargoRepo(t);
   const stub = cliSpawnSync(repo, { fail: "throw" });
   const out = capture();
-  const code = await main(["--list"], {
+  const code = await main(["--list", "--reporter=agent"], {
     cwd: repo, _config: cargoConfig(false), _spawnSync: stub.spawnSync, _spawn: stubSpawn().spawn,
     _log: out.log, _err: out.err,
   });

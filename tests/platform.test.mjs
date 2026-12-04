@@ -46,7 +46,7 @@ test("--platform windows on Windows runs the windows run and the .win file only"
 });
 
 test("a plain run on Linux runs linux and any, minus the .win file, and names the skip", async (t) => {
-  const { code, units, out } = await executed(t, ["--all"], "linux");
+  const { code, units, out } = await executed(t, ["--all", "--reporter=agent"], "linux");
   assert.equal(code, 0);
   assert.deepEqual(units, ["lin-tool", "tests/a.test.mjs"]);
   const lines = out.lines.join("\n");

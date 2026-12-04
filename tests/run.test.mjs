@@ -119,7 +119,7 @@ test("a run past its timeout is killed and reported failed", async (t) => {
   suite.runs[0].timeoutMs = 30;
   const killed = [];
   const lines = [];
-  const code = await main(["--suite", "slow"], {
+  const code = await main(["--suite", "slow", "--reporter=agent"], {
     cwd: repo,
     _config: configOf([suite]),
     _spawn: stubSpawn({ never: true, pid: 777 }).spawn,
@@ -153,7 +153,7 @@ test("a timeout names this run's own unfinished files, and only those", async (t
   ]);
 
   const lines = [];
-  const code = await main(["--suite", "slow"], {
+  const code = await main(["--suite", "slow", "--reporter=agent"], {
     cwd: repo,
     _config: configOf([suite]),
     _spawn: stubSpawn({ never: true, pid: 777 }).spawn,
@@ -183,7 +183,7 @@ test("a missing or corrupt in-flight record leaves the plain timeout reason", as
 
   const lines = [];
   const tmp = tempRoot(t);
-  const run = () => main(["--suite", "slow"], {
+  const run = () => main(["--suite", "slow", "--reporter=agent"], {
     cwd: repo,
     _config: configOf([suite]),
     _spawn: stubSpawn({ never: true, pid: 777 }).spawn,
@@ -234,7 +234,7 @@ test("--fast runs everything with no timings, then skips a measured-slow file", 
 
   const cold = stubSpawn();
   const coldOut = capture();
-  assert.equal(await main(["--suite", "fix", "--fast"], {
+  assert.equal(await main(["--suite", "fix", "--fast", "--reporter=agent"], {
     cwd: repo, _config: configOf(suites), _spawn: cold.spawn, _log: coldOut.log, _err: coldOut.err,
     _tmpdir: tempRoot(t),
   }), 0);
@@ -249,7 +249,7 @@ test("--fast runs everything with no timings, then skips a measured-slow file", 
 
   const warm = stubSpawn();
   const warmOut = capture();
-  assert.equal(await main(["--suite", "fix", "--fast"], {
+  assert.equal(await main(["--suite", "fix", "--fast", "--reporter=agent"], {
     cwd: repo, _config: configOf(suites), _spawn: warm.spawn, _log: warmOut.log, _err: warmOut.err,
     _tmpdir: tempRoot(t),
   }), 0);
@@ -272,7 +272,7 @@ test("a run --fast empties reports skipped and exits 0", async (t) => {
 
   const spawn = stubSpawn();
   const out = capture();
-  const code = await main(["--suite", "one", "--fast"], {
+  const code = await main(["--suite", "one", "--fast", "--reporter=agent"], {
     cwd: repo, _config: configOf(suites), _spawn: spawn.spawn, _log: out.log, _err: out.err,
   });
 

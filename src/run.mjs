@@ -86,6 +86,7 @@ async function runOne({ suite, run, files, repoRoot, resultsDir, reporter, colou
     // The reporter child renders rows; only it is told how they look. A
     // command run's output is the user's own and must stay untouched.
     TEST_COLOUR: colour ? "1" : "0",
+    TEST_TTY: process.stdout.isTTY ? "1" : "0",
     SLOW_MS: String(slowMs),
     ...(reporter ? { TEST_REPORTER: reporter } : {}),
   };
@@ -260,7 +261,7 @@ export async function runSuites(suites, {
           }
           commandSkipArgs = commandSkip.args;
         }
-        results.push(await withTempRoot({ label, runEnv: run.env, _fs, _tmpdir, _log }, (tempEnv) =>
+      results.push(await withTempRoot({ label, runEnv: run.env, _fs, _tmpdir, _log }, (tempEnv) =>
           runCommand({ suite, run, diffBase, resultsDir: resultsDirPath, key: commandKey(run, index), fast, skipArgs: commandSkipArgs, crates, tempEnv, ...shared })));
         const commandLog = join(resultsDirPath, `${label}.log`);
         if (_fs.existsSync(commandLog)) _log(`[test] ${label} log: ${commandLog}`);
@@ -315,6 +316,7 @@ export async function runSuites(suites, {
         });
         continue;
       }
+      if (!agent) _writeOut(`${results.length > 0 ? "\n" : ""}== ${label} (${files.length} file${files.length === 1 ? "" : "s"})\n`);
       results.push(await withTempRoot({ label, runEnv: run.env, _fs, _tmpdir, _log }, (tempEnv) =>
         runOne({ suite, run, files, resultsDir: resultsDirPath, reporter, tempEnv, ...shared })));
       const logPath = join(resultsDirPath, `${label}.log`);

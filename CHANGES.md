@@ -1,12 +1,11 @@
-# Changes — 0.2.2
+# Changes — 0.2.3
 
-## Python tests are selected by what they really load
+## Live terminal output
 
-- Python source is now read properly instead of pattern-matched, so an import written inside a string or a comment no longer counts, and one spread over several lines is no longer missed.
-- A test that loads a module by a fixed name, written out directly or held in a top-level constant that is never changed, is followed like an ordinary import. Before, any such test made its whole suite run on every change.
-- A test that lists or walks directories now runs alongside the change instead of forcing its whole suite to run. Only a test that builds a module name at runtime, or loads code from a path, still makes its suite run whole.
-- When a file cannot be read to the end, or a loader is passed around rather than called, the suite runs whole: an unsure case selects more tests, never fewer.
+- On an interactive terminal, each test file now starts with a live spinner and streams individual tests as they finish, then rewrites the file header in place with its final status and millisecond duration. Long test names and slow-test paths are trimmed to stay on one line on screen while keeping full names in the log.
+- Plain tests whose event stream omits an explicit type are now counted and displayed properly instead of showing as zero tests.
 
-## Other languages
+## Cleaner default output and logs
 
-- JavaScript, PowerShell and Rust selection is unchanged.
+- In default mode, runner housekeeping notes are diverted to a fresh run log each invocation, leaving standard output to suite headers, live test rows, compact totals (printed ahead of the slowest tests), and an aligned per-suite summary table.
+- Failed rows now colour only the mark and duration red so the test name stays easy to read, slow timings stand out in yellow, and failure details are included in the per-suite log with formatting stripped.

@@ -5,7 +5,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import * as nodeFs from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ChangedSetError, changedSet, resolveBase } from "./changed.mjs";
@@ -165,7 +165,7 @@ async function readConfig({ repoRoot, override, _config, _fs, _import = dynamicI
 }
 
 export async function main(argv = process.argv.slice(2), options = {}) {
-  const {
+  let {
     cwd = process.cwd(),
     _spawn = spawn,
     _spawnSync = spawnSync,
@@ -234,6 +234,28 @@ export async function main(argv = process.argv.slice(2), options = {}) {
   // is teed or held.
   const agent = (opts.reporter ?? mode) === "agent";
   const colour = inherited ?? resolveColour({ env: _env, stream, mode: agent ? "agent" : mode });
+  // Default mode keeps stdout to the run itself: the runner's own [test] notes
+  // go to test-results/run.log, written fresh each run.
+  if (!agent) {
+    const runLog = join(repoRoot, "test-results", "run.log");
+    try {
+      _fs.mkdirSync(dirname(runLog), { recursive: true });
+      _fs.writeFileSync(runLog, "");
+    } catch {
+      // The log is a convenience; the run goes on without it.
+    }
+    const toLog = (fallback) => (line) => {
+      const plain = String(line).replace(/\x1b\[[0-9;]*m/g, "");
+      if (!plain.startsWith("[test]")) return fallback(line);
+      try {
+        _fs.appendFileSync(runLog, `${plain}\n`);
+      } catch {
+        fallback(line);
+      }
+    };
+    _log = toLog(_log);
+    _err = toLog(_err);
+  }
 
   if (opts.wsl) {
     if (!config.wsl) return usage("--wsl needs a `wsl` block in the config naming the distro", _err);
@@ -394,8 +416,17 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     _log("[test] nothing to run");
     return 0;
   }
-  for (const result of results) _log(summaryLine(result, colour));
   const failed = results.filter((result) => !result.ok);
-  _log(countLine(results, colour));
+  if (agent) {
+    for (const result of results) _log(summaryLine(result, colour));
+    _log(countLine(results, colour));
+  } else {
+    const width = Math.max(...results.map((result) => result.label.length));
+    _writeOut("\n");
+    for (const result of results) {
+      const status = result.status === "skipped" ? result.status : paint(colour, result.ok ? CODES.green : CODES.red, result.status);
+      _writeOut(`${result.label.padEnd(width)}  ${status}  ${(result.durationMs / 1000).toFixed(1)}s\n`);
+    }
+  }
   return failed.length === 0 ? 0 : 1;
 }

@@ -132,7 +132,7 @@ test("with no repoSuite, an unowned change exits 0 and is listed", async (t) => 
   commitAll(repo, "seed");
   write(repo, "scripts/x.mjs");
   const out = capture();
-  const code = await main(["--list"], {
+  const code = await main(["--list", "--reporter=agent"], {
     cwd: repo, _config: { suites: [{ name: "map", runs: [{ globs: ["tools/map/tests/*.test.mjs"] }] }] }, _log: out.log, _err: out.err,
   });
   assert.equal(code, 0);

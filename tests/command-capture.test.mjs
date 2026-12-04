@@ -104,7 +104,7 @@ test("rows, the slow list and the totals line print for the parsed events", asyn
   assert.ok(text.includes("    350ms  slow"), text);
   assert.ok(text.includes("    300ms  atbar"), text);
   assert.doesNotMatch(text, /^    299ms  edge$/m, "a 299ms event entered the slow list at 300");
-  assert.ok(text.includes("totals: 7 tests, 4 passed, 1 failed, 1 skipped, 1 todo"), text);
+  assert.ok(text.includes("4 passed, 1 failed, 1 skipped, 1 todo"), text);
 });
 
 test("un-timed libtest events print without a time and name no slow test", async (t) => {
@@ -123,7 +123,7 @@ test("un-timed libtest events print without a time and name no slow test", async
     repoRoot: repo, _tmpdir: tempRoot(t), _spawn: spawn.spawn, _log: out.log, _writeErr: () => {}, slowMs: 300,
   });
   assert.deepEqual(out.lines.slice(1, 4), ["✓ calc::adds", "✗ calc::f", "↓ skipped::x"]);
-  assert.ok(out.lines.join("\n").includes("totals: 3 tests, 1 passed, 1 failed, 1 skipped, 0 todo"), out.lines.join("\n"));
+  assert.ok(out.lines.join("\n").includes("1 passed, 1 failed, 1 skipped"), out.lines.join("\n"));
   assert.equal(result.status, "fail", "the exit code still fails the run");
   assert.doesNotMatch(out.lines.join("\n"), /slowest tests/, "an un-timed event entered the slow list");
 });

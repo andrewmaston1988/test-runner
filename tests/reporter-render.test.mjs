@@ -47,7 +47,7 @@ test("a skipped or todo test is a yellow ↓ with no time, and the file still pa
     ]),
   );
   const rows = lines(out);
-  assert.equal(rows[0], `${green("✓")} tests/mixed.test.mjs (3 tests)  ${green("0.1s")}`, out);
+  assert.equal(rows[0], `${green("✓")} tests/mixed.test.mjs (3 tests) ${green("100ms")}`, out);
   assert.ok(rows.includes(`  ${yellow("↓")} skip me`), out);
   assert.ok(rows.includes(`  ${yellow("↓")} todo me`), out);
   assert.ok(!rows.some((row) => row.includes("skip me") && row.includes("ms")), `a skipped row carried a time:\n${out}`);
@@ -75,7 +75,7 @@ test("default mode prints the count, a suite row and every test at its depth", a
     ]),
   );
   const rows = lines(out);
-  assert.equal(rows[0], "✓ tests/tree.test.mjs (2 tests)  1.2s", out);
+  assert.equal(rows[0], "✓ tests/tree.test.mjs (2 tests) 1200ms", out);
   assert.equal(rows[1], "  ✓ outer  900ms", out);
   assert.equal(rows[2], "    ✓ inner  800ms", out);
   assert.equal(rows[3], "      ✓ deep  10ms", out);
@@ -131,7 +131,7 @@ test("agent mode's log still holds the full tree", async (t) => {
   );
   assert.ok(!out.includes("passing child"), `agent mode printed passing work:\n${out}`);
   const log = readFileSync(join(root, "test-results", "unit.log"), "utf8");
-  assert.match(log, /^✓ tests\/passing\.test\.mjs \(1 tests\) {2}0\.0s$/m, log);
+  assert.match(log, /^✓ tests\/passing\.test\.mjs \(1 tests\) 20ms$/m, log);
   assert.match(log, /^ {2}✓ passing child {2}10ms$/m, log);
 });
 

@@ -29,38 +29,31 @@ test("an explicit slowMs moves the boundary", () => {
 test("a file row's time follows the same threshold", () => {
   const [fast] = fileRows("tests/a.test.mjs", { passed: true, ms: 299, nodes: [] }, on);
   const [slow] = fileRows("tests/a.test.mjs", { passed: true, ms: 300, nodes: [] }, on);
-  assert.equal(fast, `${green("✓")} tests/a.test.mjs (0 tests)  ${green("0.3s")}`);
-  assert.equal(slow, `${green("✓")} tests/a.test.mjs (0 tests)  ${yellow("0.3s")}`);
+  assert.equal(fast, `${green("✓")} tests/a.test.mjs (0 tests) ${green("299ms")}`);
+  assert.equal(slow, `${green("✓")} tests/a.test.mjs (0 tests) ${yellow("300ms")}`);
 });
 
-test("a failed row is red throughout, mark and time included", () => {
+test("a failed row colours its mark and time red, keeping the label plain", () => {
   const out = row(on, { ok: false, label: "it breaks", text: "12ms", ms: 12 });
-  assert.equal(out, red("✗ it breaks  12ms"));
+  assert.equal(out, `${red("✗")} it breaks  ${red("12ms")}`);
   assert.ok(!out.includes(CODES.green), out);
   assert.ok(!out.includes(CODES.yellow), out);
   // Slow does not make a failure yellow: the row's outcome outranks its time.
-  assert.equal(row(on, { ok: false, label: "it crawls", text: "5000ms", ms: 5000 }), red("✗ it crawls  5000ms"));
+  assert.equal(row(on, { ok: false, label: "it crawls", text: "5000ms", ms: 5000 }), `${red("✗")} it crawls  ${red("5000ms")}`);
 });
 
-test("totals colour passed green, and failed/skipped/todo only when non-zero", () => {
+test("totals render compact passed/failed/skipped counts, optional todo, and ms duration", () => {
   const [line] = totalsLines(
     { counts: { tests: 5, passed: 3, failed: 1, skipped: 2, todo: 1 }, duration_ms: 1200 },
     on,
   );
-  assert.ok(line.includes(green("3 passed")), line);
-  assert.ok(line.includes(red("1 failed")), line);
-  assert.ok(line.includes(yellow("2 skipped")), line);
-  assert.ok(line.includes(yellow("1 todo")), line);
-  assert.ok(line.endsWith(" -- 1.2s"), "the duration stays plain");
+  assert.equal(line, "3 passed, 1 failed, 2 skipped, 1 todo, 1200ms");
 
   const [clean] = totalsLines(
     { counts: { tests: 2, passed: 2, failed: 0, skipped: 0, todo: 0 }, duration_ms: 500 },
     on,
   );
-  assert.ok(clean.includes(green("2 passed")), clean);
-  assert.ok(clean.includes("0 failed") && !clean.includes(red("0 failed")), clean);
-  assert.ok(clean.includes("0 skipped") && !clean.includes(yellow("0 skipped")), clean);
-  assert.ok(clean.includes("0 todo") && !clean.includes(yellow("0 todo")), clean);
+  assert.equal(clean, "2 passed, 0 failed, 0 skipped, 500ms");
 });
 
 test("with colour off the totals line carries no ANSI", () => {
@@ -68,7 +61,7 @@ test("with colour off the totals line carries no ANSI", () => {
     { counts: { tests: 1, passed: 1, failed: 0, skipped: 0, todo: 0 } },
     { colour: false },
   );
-  assert.equal(line, "totals: 1 tests, 1 passed, 0 failed, 0 skipped, 0 todo");
+  assert.equal(line, "1 passed, 0 failed, 0 skipped");
 });
 
 test("the slow heading names the caller's threshold", () => {
@@ -147,21 +140,17 @@ test("the >= slow boundary holds for entry rows with a caller-supplied threshold
   assert.ok(rowFor(299, 300).includes(green("299ms")), rowFor(299, 300));
 });
 
-test("the totals export takes the plain counts and the caller's colour", () => {
+test("the totals export takes the plain counts", () => {
   const [line] = totalsLines(
     { tests: 4, passed: 2, failed: 1, skipped: 1, todo: 0, duration_ms: 1500 },
     on,
   );
-  assert.ok(line.startsWith("totals: 4 tests, "), line);
-  assert.ok(line.includes(green("2 passed")), line);
-  assert.ok(line.includes(red("1 failed")), line);
-  assert.ok(line.includes(yellow("1 skipped")), line);
-  assert.ok(line.endsWith(" -- 1.5s"), line);
+  assert.equal(line, "2 passed, 1 failed, 1 skipped, 1500ms");
   const [plain] = totalsLines(
     { tests: 4, passed: 2, failed: 1, skipped: 1, todo: 0 },
     { colour: false },
   );
-  assert.equal(plain, "totals: 4 tests, 2 passed, 1 failed, 1 skipped, 0 todo");
+  assert.equal(plain, "2 passed, 1 failed, 1 skipped");
 });
 
 test("fileRows prints the count and every suite and test at its depth", () => {
@@ -184,7 +173,7 @@ test("fileRows prints the count and every suite and test at its depth", () => {
     ],
   };
   assert.deepEqual(fileRows("tests/a.test.mjs", record, { colour: false }), [
-    "✓ tests/a.test.mjs (2 tests)  1.2s",
+    "✓ tests/a.test.mjs (2 tests) 1200ms",
     "  ✓ outer  900ms",
     "    ✓ inner  800ms",
     "      ✓ deep  10ms",

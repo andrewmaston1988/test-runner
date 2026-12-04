@@ -1,6 +1,8 @@
 // Colour and the slow threshold: the env main() hands each child, and the
 // flag and config precedence that decide it.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -148,7 +150,7 @@ test("a wide run is announced once with the path and the suite", async (t) => {
   commitAll(repo, "fixture");
   write(repo, "packages/api/src/n.mjs", "export const n = 2;\n");
   const out = capture();
-  const code = await main([], {
+  const code = await main(["--reporter=agent"], {
     cwd: repo,
     _config: apiConfig(["packages/api/tests/a.test.mjs", "packages/api/tests/b.test.mjs"]),
     _env: {},
@@ -165,7 +167,7 @@ test("a wide run is announced once with the path and the suite", async (t) => {
   commitAll(reached, "fixture");
   write(reached, "packages/api/src/m.mjs", "export const m = 2;\n");
   const graphOut = capture();
-  const graphCode = await main([], {
+  const graphCode = await main(["--reporter=agent"], {
     cwd: reached,
     _config: apiConfig(["packages/api/tests/*.test.mjs"]),
     _env: {},
@@ -184,7 +186,7 @@ test("the wide-run notice is amber when colour is on", async (t) => {
   write(repo, "packages/api/src/n.mjs", "export const n = 2;\n");
   const notice = async (env) => {
     const out = capture();
-    const code = await main([], {
+    const code = await main(["--reporter=agent"], {
       cwd: repo,
       _config: apiConfig(["packages/api/tests/a.test.mjs"]),
       _env: env,
@@ -231,7 +233,7 @@ test("a deliberate whole-repo change prints no wide-run notice", async (t) => {
 test("twelve undetermined paths print ten notices and a pointer to --list", async (t) => {
   const { repo, paths } = wideFixture(t, 12);
   const out = capture();
-  const code = await main([], {
+  const code = await main(["--reporter=agent"], {
     cwd: repo, _config: apiConfig(["packages/api/tests/a.test.mjs"]), _env: {},
     _spawn: stubSpawn().spawn, _log: out.log, _err: out.err, _tmpdir: tempRoot(t),
   });
@@ -266,7 +268,7 @@ test("--if-selected stays silent, --list is uncapped, and agent mode is capped",
   const ci = await run(["--suite", "api", "--if-selected"]);
   assert.deepEqual(wideLines(ci.errors), [], "--if-selected printed a wide-run notice");
 
-  const list = await run(["--list"]);
+  const list = await run(["--list", "--reporter=agent"]);
   const listed = wideLines(list.errors).map((line) => /'(.+)'/.exec(line)[1]);
   assert.deepEqual(listed.sort(), [...paths].sort(), "--list capped the notices");
   assert.ok(!list.errors.includes(MORE_LINE), "--list printed the capped pointer");
@@ -275,7 +277,8 @@ test("--if-selected stays silent, --list is uncapped, and agent mode is capped",
   assert.equal(wideLines(agent.errors).length, 10, "agent mode printed a different count");
   assert.ok(agent.errors.includes(MORE_LINE), "agent mode lost the pointer");
 
-  const plain = await run([]);
-  assert.equal(wideLines(plain.errors).length, 10, "default mode printed a different count");
-  assert.ok(plain.errors.includes(MORE_LINE), "default mode lost the pointer");
+  await run([]);
+  const logLines = readFileSync(join(repo, "test-results", "run.log"), "utf8").split("\n");
+  assert.equal(wideLines(logLines).length, 10, "default mode logged a different count to run.log");
+  assert.ok(logLines.includes(MORE_LINE), "default mode lost the pointer in run.log");
 });

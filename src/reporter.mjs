@@ -8,10 +8,13 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { recordTimings } from "./fast.mjs";
-import { codeFrameFor, errorText, fileRows, indentBlock, slowLines, slowMsFrom, totalsLines } from "./render.mjs";
+import { codeFrameFor, errorText, fileRows, indentBlock, row, slowLines, slowMsFrom, totalsLines } from "./render.mjs";
 import { repoRelative, toPosix } from "./paths.mjs";
 
 export const HEARTBEAT_MS = 60_000;
+export const NAME_MAX = 100;
+export const SPIN_MS = 80;
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 // A run killed at its cap never reaches the end-of-run write, so completed
 // timings are also flushed on this cadence: a kill loses at most the last minute.
 export const TIMINGS_FLUSH_MS = 60_000;
@@ -107,6 +110,10 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
   const mode = resolveMode(env);
   // The parent resolves both once; a bare `node --test` run falls back here.
   const colour = env.TEST_COLOUR === "1";
+  // A terminal row keeps to one line; the log keeps every name whole.
+  const tty = env.TEST_TTY === "1";
+  let live = null;
+  const fit = (name) => (tty && name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1)}…` : name);
   const slowMs = slowMsFrom(env.SLOW_MS);
   // TEST_RUN_LABEL names the log, timings and in-flight records; TEST_RESULTS_DIR
   // holds them; TEST_REPO_ROOT is what their paths are relative to.
@@ -210,15 +217,15 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
         lines.push(...failureBlock(key));
       }
       if (mode === "default") {
-        const slowBlock = slowLines(slow, slowMs);
+        const slowBlock = slowLines(slow, slowMs, { colour, fit });
         const totalBlock = totalsLines(totals, { colour, slowMs });
-        if (slowBlock.length > 0) {
-          if (lines.length > 0) lines.push("");
-          lines.push(...slowBlock);
-        }
         if (totalBlock.length > 0) {
           if (lines.length > 0) lines.push("");
           lines.push(...totalBlock);
+        }
+        if (slowBlock.length > 0) {
+          if (lines.length > 0) lines.push("");
+          lines.push(...slowBlock);
         }
       }
       return lines;
@@ -228,15 +235,24 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
       const lines = [];
       // Colour off and full detail: the log row is the stdout row minus ANSI.
       for (const [key, record] of files) lines.push(...fileRows(key, record, { colour: false, slowMs }));
+      const failed = [...failedFiles];
+      for (const key of failures.keys()) if (!failed.includes(key)) failed.push(key);
+      for (const key of failed) lines.push("", ...failureBlock(key).map((line) => line.replace(/\[[0-9;]*m/g, "")));
       const slowBlock = slowLines(slow, slowMs);
       const totalBlock = totalsLines(totals, { colour: false });
-      if (slowBlock.length > 0) lines.push("", ...slowBlock);
       if (totalBlock.length > 0) lines.push("", ...totalBlock);
+      if (slowBlock.length > 0) lines.push("", ...slowBlock);
       return `${lines.join("\n")}\n`;
     }
 
     function heartbeat() {
       if (running.size === 0) return null;
+      if (mode === "default") {
+        if (!live) return null;
+        // Spin the running file's mark in place: save the cursor, go up to the file's line, restore.
+        const frame = SPINNER[Math.floor((now() - startedAt) / SPIN_MS) % SPINNER.length];
+        return `\x1b7\x1b[${live.rows + 1}A\r${frame}\x1b8`;
+      }
       const at = now();
       const elapsed = Math.round((at - startedAt) / 1000);
       const names = [...running].map(([file, since]) => `${file} (${Math.round((at - since) / 1000)}s)`);
@@ -253,7 +269,10 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
           const key = display(file, paths);
           running.set(key, now());
           writeInFlight();
-          return null;
+          // A terminal gets the file's line now, rewritten with its result when the file ends.
+          if (mode !== "default" || !tty) return null;
+          live = running.size === 1 ? { key, rows: 0 } : null;
+          return `${live ? SPINNER[0] : "○"} ${key}\n`;
         }
         case "test:complete": {
           if (!isFileLevel(data, cwd)) return null; // nested completes duplicate test:pass/fail
@@ -274,6 +293,13 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
           if (passed) measured.push({ file: key, ms });
           else failedFiles.push(key);
           if (mode !== "default" && passed) return null;
+          if (mode === "default" && tty) {
+            const line = fileRows(key, record, { colour, slowMs })[0];
+            if (live?.key !== key) return `${line}\n`;
+            const up = live.rows + 1;
+            live = null;
+            return `\x1b[${up}A\r\x1b[2K${line}\x1b[${up}B\r`;
+          }
           return `${fileRows(key, record, { colour, slowMs }).join("\n")}\n`;
         }
         case "test:start": {
@@ -288,7 +314,7 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
         case "test:fail": {
           if (isFileLevel(data, cwd)) return null;
           const details = data.details || {};
-          if (details.type !== "test" && details.type !== "suite") return null;
+          if (details.type !== undefined && details.type !== "test" && details.type !== "suite") return null;
           const key = display(file, paths);
           const chain = (chains.get(key) || []).slice(0, data.nesting);
           const ms = typeof details.duration_ms === "number" ? details.duration_ms : 0;
@@ -301,6 +327,11 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
           if (!passed && details.error?.failureType !== "subtestsFailed") {
             if (!failures.has(key)) failures.set(key, []);
             failures.get(key).push({ abs: file, chain, name: data.name, error: details.error });
+          }
+          // A terminal gets each test as it ends, so a long file is watchable; a pipe gets the file whole at its end.
+          if (mode === "default" && tty && !suite) {
+            if (live?.key === key) live.rows++;
+            return `${"  ".repeat(data.nesting + 1)}${row({ colour, slowMs }, { ok: passed, skipped, label: fit(data.name), text: `${Math.round(ms)}ms`, ms })}\n`;
           }
           return null;
         }
@@ -333,7 +364,8 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
       while (true) {
         if (!sleeper) {
           const elapsed = now() - startedAt;
-          const mark = (Math.floor(elapsed / HEARTBEAT_MS) + 1) * HEARTBEAT_MS;
+          const beat = live ? SPIN_MS : HEARTBEAT_MS;
+          const mark = (Math.floor(elapsed / beat) + 1) * beat;
           sleeper = sleep(Math.max(1, mark - elapsed), abort.signal).then(() => HEARTBEAT);
         }
         const winner = await Promise.race([pending, sleeper]);
@@ -350,7 +382,9 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
         // Handle before pulling the next event: an async generator's next()
         // resumes its body synchronously, so pulling first would let the run
         // advance past state this event wrote.
+        const spinning = Boolean(live);
         const out = handle(value);
+        if (Boolean(live) !== spinning) sleeper = null; // the beat follows the spinner
         maybeFlushTimings();
         if (out) yield out;
         pending = iterator.next();

@@ -37,7 +37,7 @@ test("a file that crashes at load still prints, with its stderr as the failure e
     summary({ tests: 0, passed: 0, failed: 1, skipped: 0, todo: 0 }, 400),
   ]);
   const out = await drain(reporter, source);
-  assert.match(out, /^✗ tests\/crash\.test\.mjs \(0 tests\) {2}0\.4s$/m);
+  assert.match(out, /^✗ tests\/crash\.test\.mjs \(0 tests\) 400ms$/m);
   assert.match(out, /^FAIL tests\/crash\.test\.mjs$/m);
   assert.match(out, /Error: load crash/);
 });
@@ -52,7 +52,7 @@ test("a file row named by a cwd-relative path is recognised as the file", async 
     }),
     events([dequeue(file), complete(file, { ms: 900 })]),
   );
-  assert.match(out, /^✓ scripts\/relative-name\.test\.mjs \(0 tests\) {2}0\.9s$/m);
+  assert.match(out, /^✓ scripts\/relative-name\.test\.mjs \(0 tests\) 900ms$/m);
 });
 
 test("the in-flight record is written per pid on file start and cleared at the end", async (t) => {
@@ -138,8 +138,7 @@ test("a run killed before its end has already persisted the timings of every fil
       return calls <= rows.length ? Promise.resolve({ value: rows[calls - 1], done: false }) : new Promise(() => {});
     },
   };
-  const iterator = createReporter({ env: envFor(root), now: clock.now, sleep: clock.sleep })(source);
-  assert.match((await iterator.next()).value, /^✓ tests\/done\.test\.mjs/);
+  const iterator = createReporter({ env: envFor(root, { TEST_REPORTER: "agent" }), now: clock.now, sleep: clock.sleep })(source);
   const beat = iterator.next();
   await until(() => calls >= 4, "the still-running file");
   clock.advance(TIMINGS_FLUSH_MS + 5000);

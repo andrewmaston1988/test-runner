@@ -14,7 +14,7 @@ There are no runtime dependencies, and it needs Node 22 or newer.
 Install it as a git-pinned devDependency. Nothing is published to the npm registry; to upgrade, bump the tag.
 
 ```json
-{ "devDependencies": { "@andrewmaston1988/test-runner": "github:andrewmaston1988/test-runner#v0.2.1" } }
+{ "devDependencies": { "@andrewmaston1988/test-runner": "github:andrewmaston1988/test-runner#v0.2.3" } }
 ```
 
 The command is `test-runr`. Run it with `npx --no-install test-runr`, or from a script: `"test": "test-runr"`. With `--no-install`, a checkout that has not run `npm ci` gets an npm error instead of a download. The command is not the package's old unscoped name, because an unrelated registry package answers to that name: with no local install, npx ran it instead, even under `--no-install` once npx had cached a copy.
@@ -181,30 +181,34 @@ With the default junit family the report carries only `classname`, so node ids a
 
 ## Output
 
-Each file prints its tree the moment it finishes — a row per suite and test, indented under the
-file:
+On a terminal (`stdout.isTTY`), each file starts with a live spinner line (`⠋ tests/select.test.mjs`),
+streams each test row as it finishes (long names truncated to one line), and rewrites the file header
+in place with its result and millisecond duration when the file ends. When piped, each file prints its
+tree whole the moment it finishes:
 
 ```text
-✓ tests/select.test.mjs (4 tests)  0.4s
-  ✓ picks a changed file
-  ✓ select
-    ✓ reads the merge-base
+✓ tests/select.test.mjs (4 tests) 400ms
+  ✓ picks a changed file  12ms
+  ✓ select  380ms
+    ✓ reads the merge-base  15ms
     ↓ reads the fixture
-✗ tests/run.test.mjs (3 tests)  1.2s
-  ✗ a run past its timeout is killed
+✗ tests/run.test.mjs (3 tests) 1200ms
+  ✗ a run past its timeout is killed  120ms
 ```
 
-`✓` is green, `✗` red, and `↓` yellow for a skipped or todo test. A failed row is red
-throughout, time included. A time turns yellow at `slowMs` (300 ms by default), and the
+`✓` is green, `✗` red, and `↓` yellow for a skipped or todo test. A failed row colours its mark and
+time red while keeping the label plain. A time turns yellow at `slowMs` (300 ms by default), and the
 end-of-run `slowest tests (over 300ms):` list uses the same threshold — `--slow-ms <n>` or the
-config's `slowMs` moves both. `… still running (65s): <files>` prints every 60 s while nothing
-finishes.
+config's `slowMs` moves both. In agent mode, `… still running (65s): <files>` prints every 60 s while
+nothing finishes.
 
-At the end the run prints each failure with its error and a code frame, the slowest tests, and
-the totals. When an agent is detected (`CLAUDECODE`, `AI_AGENT` and the variables `std-env`
-knows) only failures print; `--reporter=agent|default` overrides the detection. The full record
-goes to `test-results/<label>.log` as the same rows with the ANSI removed. A run killed at its
-timeout names the files it still had in flight.
+At the end the run prints each failure with its error and a code frame, the compact totals, and the
+slowest tests. In default mode, `[test]` runner notes are written to `test-results/run.log` so stdout
+stays focused on test output and the aligned per-suite summary table. When an agent is detected
+(`CLAUDECODE`, `AI_AGENT` and the variables `std-env` knows) only failures print;
+`--reporter=agent|default` overrides the detection. The full record goes to
+`test-results/<label>.log` as the same rows with full test names, failure blocks, and ANSI removed.
+A run killed at its timeout names the files it still had in flight.
 
 A suite running whole because nothing attributed the change says so on stderr:
 `[test] wide run: the blast radius of '<path>' could not be determined, so <suite> run whole`.

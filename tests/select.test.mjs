@@ -89,7 +89,7 @@ test("--list reports the change docs-only through the real CLI", async (t) => {
   commitAll(repo, "fixture");
   write(repo, "plugins/fix/extra.md", "more notes\n");
   const out = capture();
-  const code = await main(["--list"], {
+  const code = await main(["--list", "--reporter=agent"], {
     cwd: repo,
     _config: configOf([suiteOf("fix", [FIX_GLOB])]),
     _log: out.log,

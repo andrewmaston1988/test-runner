@@ -38,7 +38,7 @@ function ifSelectedRepo(t) {
 async function ifSelectedRun(t, repo, suites, suiteName, extra = {}) {
   const spawn = stubSpawn();
   const out = capture();
-  const code = await main(["--suite", suiteName, "--if-selected", "--against", "HEAD"], {
+  const code = await main(["--suite", suiteName, "--if-selected", "--against", "HEAD", "--reporter=agent"], {
     cwd: repo, _config: configOf(suites, extra), _platform: "win32", _spawn: spawn.spawn, _log: out.log, _err: out.err,
     _tmpdir: tempRoot(t),
   });
@@ -96,7 +96,7 @@ test("--if-selected on a suite whose globs match nothing exits 1, not 'not selec
   commitAll(repo, "fixture");
   const spawn = stubSpawn();
   const out = capture();
-  const code = await main(["--suite", "empty", "--if-selected", "--against", "HEAD"], {
+  const code = await main(["--suite", "empty", "--if-selected", "--against", "HEAD", "--reporter=agent"], {
     cwd: repo,
     _config: configOf([suiteOf("empty", ["nowhere/*.test.mjs"])]),
     _spawn: spawn.spawn,
@@ -114,7 +114,7 @@ test("--if-selected with an unresolvable base exits 2 and runs nothing", async (
   commitAll(repo, "fixture");
   const spawn = stubSpawn();
   const errors = [];
-  const code = await main(["--suite", "fix", "--if-selected", "--against", "nosuchref"], {
+  const code = await main(["--suite", "fix", "--if-selected", "--against", "nosuchref", "--reporter=agent"], {
     cwd: repo,
     _config: configOf([suiteOf("fix", [FIX_GLOB])]),
     _spawn: spawn.spawn,

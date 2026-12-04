@@ -101,11 +101,11 @@ export function slowPath(entry) {
   return [entry.file, ...entry.chain, entry.name].filter((part) => part != null).join(" > ");
 }
 
-export function slowLines(slow, slowMs = DEFAULT_SLOW_MS) {
+export function slowLines(slow, slowMs = DEFAULT_SLOW_MS, { colour = false, fit = (path) => path } = {}) {
   if (slow.length === 0) return [];
   const sorted = [...slow].sort((a, b) => b.ms - a.ms).slice(0, SLOW_TEST_LIMIT);
   return [`slowest tests (over ${slowMs}ms):`, ...sorted.map((entry) => {
-    return `  ${String(Math.round(entry.ms)).padStart(5)}ms  ${slowPath(entry)}`;
+    return `  ${paint(colour, CODES.yellow, `${String(Math.round(entry.ms)).padStart(5)}ms`)}  ${fit(slowPath(entry))}`;
   })];
 }
 
@@ -114,19 +114,11 @@ export function slowLines(slow, slowMs = DEFAULT_SLOW_MS) {
 export function totalsLines(totals, ctx = {}) {
   const counts = totals && (totals.counts || totals);
   if (!counts) return [];
-  const colour = Boolean(ctx.colour);
-  const failed = counts.failed ?? 0;
-  const skipped = counts.skipped ?? 0;
   const todo = counts.todo ?? 0;
-  const parts = [
-    `${counts.tests} tests`,
-    paint(colour, CODES.green, `${counts.passed} passed`),
-    paint(colour && failed > 0, CODES.red, `${failed} failed`),
-    paint(colour && skipped > 0, CODES.yellow, `${skipped} skipped`),
-    paint(colour && todo > 0, CODES.yellow, `${todo} todo`),
-  ];
-  const duration = typeof totals.duration_ms === "number" ? ` -- ${seconds(totals.duration_ms)}` : "";
-  return [`totals: ${parts.join(", ")}${duration}`];
+  const parts = [`${counts.passed} passed`, `${counts.failed ?? 0} failed`, `${counts.skipped ?? 0} skipped`];
+  if (todo > 0) parts.push(`${todo} todo`);
+  if (typeof totals.duration_ms === "number") parts.push(`${Math.round(totals.duration_ms)}ms`);
+  return [parts.join(", ")];
 }
 
 // --- Rows ------------------------------------------------------------------
@@ -139,13 +131,13 @@ function colouredTime(ctx, ms, text) {
   return paint(Boolean(ctx.colour), ms >= slowMsOf(ctx) ? CODES.yellow : CODES.green, text);
 }
 
-/** One row. A failed row is red throughout, time included; a skipped row is a
+/** One row. A failed row is a red mark and a red time; a skipped row is a
  *  yellow mark with no time; a passing row's time is green, or yellow at the
  *  slow threshold. */
 export function row(ctx = {}, { ok, skipped = false, label, text = "", ms = 0, sep = "  " }) {
   const colour = Boolean(ctx.colour);
   if (skipped) return `${paint(colour, CODES.yellow, SKIP_MARK)} ${label}`;
-  if (!ok) return paint(colour, CODES.red, `${FAIL_MARK} ${label}${text ? `${sep}${text}` : ""}`);
+  if (!ok) return `${paint(colour, CODES.red, FAIL_MARK)} ${label}${text ? `${sep}${paint(colour, CODES.red, text)}` : ""}`;
   const mark = paint(colour, CODES.green, PASS_MARK);
   return `${mark} ${label}${text ? `${sep}${colouredTime(ctx, ms, text)}` : ""}`;
 }
@@ -197,8 +189,9 @@ export function fileRows(key, record, ctx = {}) {
   const lines = [row(ctx, {
     ok: record.passed,
     label: `${key} (${count} tests)`,
-    text: seconds(record.ms),
+    text: `${Math.round(record.ms)}ms`,
     ms: record.ms,
+    sep: " ",
   })];
   for (const { node, depth } of entries) {
     lines.push(`${"  ".repeat(depth + 1)}${row(ctx, {

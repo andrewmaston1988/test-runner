@@ -49,7 +49,7 @@ test("a whole-suite run whose globs match nothing exits 1 and names the glob", a
   write(repo, "tests/a.test.mjs");
   const spawn = stubSpawn();
   const out = capture();
-  const code = await main(["--suite", "empty"], {
+  const code = await main(["--suite", "empty", "--reporter=agent"], {
     cwd: repo,
     _config: configOf([suiteOf("empty", ["nowhere/*.test.mjs"])]),
     _spawn: spawn.spawn,
@@ -89,13 +89,35 @@ test("a failing run exits 1 and the summary names it; all green exits 0", async 
     });
 
   const failing = stubSpawn({ code: 1 });
-  assert.equal(await run(failing), 1);
+  const written = [];
+  const runAgent = (spawn) =>
+    main(["--suite", "fix", "--reporter=agent"], {
+      cwd: repo,
+      _config: configOf([suiteOf("fix", [FIX_GLOB])]),
+      _spawn: spawn.spawn,
+      _log: (line) => lines.push(line),
+      _err: () => {},
+      _tmpdir: tempRoot(t),
+    });
+  assert.equal(await runAgent(failing), 1);
   assert.ok(failing.calls.length > 0, "nothing was spawned at all");
   assert.match(lines.join("\n"), /\[test\] fix: FAIL/);
   assert.match(lines.join("\n"), /0\/1 run\(s\) passed/);
 
-  assert.equal(await run(stubSpawn({ code: 0 })), 0);
+  assert.equal(await runAgent(stubSpawn({ code: 0 })), 0);
   assert.match(lines.join("\n"), /1\/1 run\(s\) passed/);
+
+  // Default mode writes an aligned summary table to stdout and diverts [test] notes to run.log.
+  assert.equal(await main(["--suite", "fix", "--reporter=default"], {
+    cwd: repo,
+    _config: configOf([suiteOf("fix", [FIX_GLOB])]),
+    _spawn: stubSpawn({ code: 1 }).spawn,
+    _log: () => {},
+    _err: () => {},
+    _writeOut: (chunk) => written.push(chunk),
+    _tmpdir: tempRoot(t),
+  }), 1);
+  assert.match(written.join("").replace(/\x1b\[[0-9;]*m/g, ""), /fix\s+fail\s+\d+\.\ds/);
 });
 
 // --- flag refusals ---------------------------------------------------------
@@ -268,7 +290,7 @@ test("an ordinary run warns about orphan test files on stderr", async (t) => {
   write(repo, "plugins/x/tests/covered.test.mjs");
   write(repo, "other/y.test.mjs");
   const out = capture();
-  await main(["--suite", "x", "--list"], {
+  await main(["--suite", "x", "--list", "--reporter=agent"], {
     cwd: repo, _config: configOf([suiteOf("x", ["plugins/x/tests/*.test.mjs"])]), _log: out.log, _err: out.err,
   });
   assert.match(out.errors.join("\n"), /orphan test file\(s\) no suite runs: other\/y\.test\.mjs/);
