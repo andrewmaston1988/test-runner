@@ -67,7 +67,7 @@ export function countLine(results, colour = false) {
 
 // --- Running ---------------------------------------------------------------
 
-async function runOne({ suite, run, files, repoRoot, resultsDir, reporter, colour, slowMs, tempEnv, _spawn, _spawnSync, _platform, _killTree, _fs, _log, _now }) {
+async function runOne({ suite, run, files, repoRoot, resultsDir, reporter, namePattern, colour, slowMs, tempEnv, _spawn, _spawnSync, _platform, _killTree, _fs, _log, _now }) {
   const cwdAbs = join(repoRoot, run.cwd);
   const label = labelOf(suite, run);
   const base = { suite: suite.name, label, files };
@@ -126,8 +126,9 @@ async function runOne({ suite, run, files, repoRoot, resultsDir, reporter, colou
 
   const args = [];
   if (run.envFile) args.push(`--env-file=${run.envFile}`);
-  args.push("--test", `--test-reporter=${REPORTER_URL}`, "--test-reporter-destination=stdout",
-    ...files.map((file) => posix.relative(cwdBase, file)));
+  args.push("--test", `--test-reporter=${REPORTER_URL}`, "--test-reporter-destination=stdout");
+  if (namePattern) args.push(`--test-name-pattern=${namePattern}`);
+  args.push(...files.map((file) => posix.relative(cwdBase, file)));
 
   let child;
   try {
@@ -173,6 +174,7 @@ export async function runSuites(suites, {
   selected = null,
   fast = false,
   reporter = null,
+  namePattern = null,
   agent = false,
   colour = false,
   slowMs = DEFAULT_SLOW_MS,
@@ -318,7 +320,7 @@ export async function runSuites(suites, {
       }
       if (!agent) _writeOut(`${results.length > 0 ? "\n" : ""}== ${label} (${files.length} file${files.length === 1 ? "" : "s"})\n`);
       results.push(await withTempRoot({ label, runEnv: run.env, _fs, _tmpdir, _log }, (tempEnv) =>
-        runOne({ suite, run, files, resultsDir: resultsDirPath, reporter, tempEnv, ...shared })));
+        runOne({ suite, run, files, resultsDir: resultsDirPath, reporter, namePattern, tempEnv, ...shared })));
       const logPath = join(resultsDirPath, `${label}.log`);
       if (_fs.existsSync(logPath)) _log(`[test] ${label} log: ${logPath}`);
     }

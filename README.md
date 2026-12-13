@@ -14,7 +14,7 @@ There are no runtime dependencies, and it needs Node 22 or newer.
 Install it as a git-pinned devDependency. Nothing is published to the npm registry; to upgrade, bump the tag.
 
 ```json
-{ "devDependencies": { "@andrewmaston1988/test-runner": "github:andrewmaston1988/test-runner#v0.2.3" } }
+{ "devDependencies": { "@andrewmaston1988/test-runner": "github:andrewmaston1988/test-runner#v0.2.4" } }
 ```
 
 The command is `test-runr`. Run it with `npx --no-install test-runr`, or from a script: `"test": "test-runr"`. With `--no-install`, a checkout that has not run `npm ci` gets an npm error instead of a download. The command is not the package's old unscoped name, because an unrelated registry package answers to that name: with no local install, npx ran it instead, even under `--no-install` once npx had cached a copy.
@@ -92,9 +92,12 @@ test-runr --slow-ms 500      # the yellow threshold and the slow list, instead o
 test-runr --platform windows # only the Windows-pinned runs and *.win.test.mjs files
 test-runr --wsl              # the Linux half, in the WSL mirror
 test-runr --orphans          # list test files no suite runs; exit 1 if any
+test-runr --name "slow"      # only tests whose name matches this pattern (node's --test-name-pattern)
 ```
 
 `--suite <name> --if-selected` runs the suite whole when the diff selects any of it, and otherwise exits 0 with `not selected by this diff`. This is the CI shape: one job per suite, each deciding for itself.
+
+**`--name <pattern>`** forwards straight to node's own `--test-name-pattern` on every `node --test` run; a command run (cargo, pytest, any `runner`/`command` run) has no such flag and ignores it. On its own it searches every suite, same as `--all`, since a test name match is usually wanted regardless of the diff; add `--suite <name>` to narrow the search to one suite.
 
 **`--fast` and command runs.** A run with `format` records every passing test's time under `--fast`, from the producer's own output. A run also setting `fastSkip: true` additionally drops the long-running tests measured over 30 s in the last 7 days: a `junit` run appends one `--deselect <nodeid>` pair per test — with pytest that needs `-o junit_family=legacy`, see [`{report}`](#base-and-report) below — while a `tap`, `libtest` or shim run has no skip convention, so it runs whole and the runner says so. (Node's `--test-skip-pattern`, the honest fix for TAP, is left for a later release.) A run only records times when it passed; deselects replay only while the recorded tree stamps — the commit hash and dirty state — are still this tree's.
 

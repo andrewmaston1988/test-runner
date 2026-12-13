@@ -3,13 +3,14 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CODES, RESET } from "../src/colour.mjs";
 import { createReporter } from "../src/reporter.mjs";
 import {
   complete,
+  controlledSource,
   dequeue,
   drain,
   envFor,
@@ -22,6 +23,7 @@ import {
   start,
   suite,
   summary,
+  until,
 } from "./reporter-harness.mjs";
 
 const green = (text) => `${CODES.green}${text}${RESET}`;
@@ -107,6 +109,25 @@ test("the log row equals the stdout row with ANSI stripped, count included", asy
   assert.deepEqual(logRows.slice(0, 3), outRows.slice(0, 3).map(strip));
   assert.match(outRows[0], /\(2 tests\)/);
   assert.ok(!logRows[0].includes("\x1b["), "the log must stay plain");
+});
+
+test("the log gains a test's row as soon as it passes, before its file completes", async (t) => {
+  const root = makeRoot(t);
+  const file = join(root, "tests", "live.test.mjs");
+  const logPath = join(root, "test-results", "unit.log");
+  const source = controlledSource();
+  const iter = createReporter({ env: envFor(root), sleep: neverSleep })(source);
+
+  source.push(dequeue(file));
+  source.push(start(file, "one", 0));
+  source.push(leaf("test:pass", file, "one", 0, 10));
+  const pending = iter.next(); // runs until something yields; none of the above does
+  await until(() => existsSync(logPath) && readFileSync(logPath, "utf8").includes("one"), "the log to gain the first test");
+  assert.ok(!readFileSync(logPath, "utf8").includes("tests/live.test.mjs ("), "the file's own row is not written before it completes");
+
+  source.push(complete(file, { ms: 100 }));
+  await pending; // the file-level complete is what finally yields
+  await iter.return();
 });
 
 test("agent mode's log still holds the full tree", async (t) => {

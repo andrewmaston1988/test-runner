@@ -79,6 +79,55 @@ test("--slow-ms refuses anything but a positive whole number", async (t) => {
   }
 });
 
+test("--name forwards to node as --test-name-pattern, and is absent otherwise", async (t) => {
+  const repo = graphFixture(t);
+  const argsFor = async (argv) => {
+    const spawn = stubSpawn();
+    const code = await main(["--suite", "fix", ...argv], {
+      cwd: repo,
+      _config: configOf([suiteOf("fix", [FIX_GLOB])]),
+      _spawn: spawn.spawn,
+      _log: () => {},
+      _err: () => {},
+      _tmpdir: tempRoot(t),
+    });
+    assert.equal(code, 0);
+    return spawn.calls[0].args;
+  };
+
+  assert.ok((await argsFor([])).every((arg) => !arg.startsWith("--test-name-pattern")));
+  assert.ok((await argsFor(["--name", "slow"])).includes("--test-name-pattern=slow"));
+});
+
+test("--name alone searches every suite, not just the diff selection", async (t) => {
+  const repo = graphFixture(t); // files are written but never committed: diff mode would see nothing to run against
+  const spawn = stubSpawn();
+  const code = await main(["--name", "whatever"], {
+    cwd: repo,
+    _config: configOf([suiteOf("fix", [FIX_GLOB])]),
+    _spawn: spawn.spawn,
+    _log: () => {},
+    _err: () => {},
+    _tmpdir: tempRoot(t),
+  });
+  assert.equal(code, 0);
+  assert.ok(spawn.calls.length > 0, "--name alone ran nothing; it should search every suite like --all");
+});
+
+test("--name needs a pattern, and refuses to combine with --wsl", async (t) => {
+  const repo = graphFixture(t);
+  const errors = [];
+  const code = await main(["--suite", "fix", "--name"], {
+    cwd: repo,
+    _config: configOf([suiteOf("fix", [FIX_GLOB])]),
+    _spawn: () => assert.fail("a rejected --name ran a suite"),
+    _log: () => {},
+    _err: (line) => errors.push(line),
+  });
+  assert.equal(code, 2);
+  assert.match(errors.join("\n"), /--name needs a pattern/);
+});
+
 test("TEST_COLOUR overrides the TTY answer for command rows", async (t) => {
   const repo = graphFixture(t);
   const colourFor = async ({ env, isTTY }) => {

@@ -133,3 +133,29 @@ export function fakeClock() {
 export function lines(out) {
   return out.split("\n");
 }
+
+/** An async-iterable source fed by `push`, so a test can drive the reporter
+ *  event by event and inspect state (e.g. the log file) between pushes,
+ *  instead of handing it a fixed list all at once. */
+export function controlledSource() {
+  const queue = [];
+  let waiter = null;
+  return {
+    push(event) {
+      queue.push(event);
+      if (waiter) {
+        const resolve = waiter;
+        waiter = null;
+        resolve();
+      }
+    },
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          while (queue.length === 0) await new Promise((resolve) => { waiter = resolve; });
+          return { value: queue.shift(), done: false };
+        },
+      };
+    },
+  };
+}

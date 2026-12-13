@@ -57,9 +57,9 @@ The runner was ported from claude-plugin-marketplace's `scripts/test.mjs`. `test
 ## Run commands
 
 ```sh
-node bin/test-runner.mjs --all           # the package's own suite (it dogfoods itself)
+npm test                                 # same as node bin/test-runner.mjs --all; the package dogfoods itself
 node bin/test-runner.mjs --orphans
-node --test tests/select.test.mjs        # one file
+node bin/test-runner.mjs --name <pattern> tests/select.test.mjs  # one file, or by test name
 ```
 
 The suite builds throwaway git repositories, so it needs a git identity (`user.name`, `user.email`). On a loaded Windows machine a full run takes several minutes; run it in the background rather than on a short timeout.

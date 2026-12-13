@@ -20,7 +20,7 @@ import { select, wholeEntries } from "./select.mjs";
 
 const USAGE = `usage: test-runr [--all] [--suite <name>] [--against <ref>] [--list] [--wsl]
        [--reporter=agent|default] [--fast] [--slow-ms <n>] [--if-selected] [--orphans]
-       [--config <path>] [--platform windows]`;
+       [--config <path>] [--platform windows] [--name <pattern>]`;
 
 function usage(message, _err) {
   _err(`[test] ${message}`);
@@ -46,7 +46,7 @@ function parseArgs(argv) {
   const opts = {
     suiteName: null, all: false, listOnly: false, wsl: false, against: null,
     fast: false, ifSelected: false, orphansOnly: false, reporter: null, config: null, platform: null,
-    slowMs: null, mirror: false, help: false,
+    slowMs: null, mirror: false, help: false, namePattern: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -86,6 +86,11 @@ function parseArgs(argv) {
       }
       opts.slowMs = ms;
       i = next;
+    } else if (arg === "--name" || arg.startsWith("--name=")) {
+      const { value, next } = valueOf(argv, i, "--name");
+      if (!value) return { error: "--name needs a pattern" };
+      opts.namePattern = value;
+      i = next;
     } else if (arg === "--reporter" || arg.startsWith("--reporter=")) {
       const { value, next } = valueOf(argv, i, "--reporter");
       if (value !== "agent" && value !== "default") {
@@ -111,6 +116,7 @@ function parseArgs(argv) {
       ["--reporter", Boolean(opts.reporter)],
       ["--orphans", opts.orphansOnly],
       ["--platform", Boolean(opts.platform)],
+      ["--name", Boolean(opts.namePattern)],
     ];
     const conflict = flags.find(([, given]) => given);
     if (conflict) return { error: `--wsl cannot be combined with ${conflict[0]}` };
@@ -308,7 +314,7 @@ export async function main(argv = process.argv.slice(2), options = {}) {
   let entries;
   let selected = null;
   let base = null;
-  let whole = Boolean(opts.all || opts.suiteName) && !opts.ifSelected;
+  let whole = Boolean(opts.all || opts.suiteName || opts.namePattern) && !opts.ifSelected;
   if (whole) {
     entries = wholeEntries(chosen, { repoRoot, config });
   } else {
@@ -392,6 +398,7 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     selected,
     fast: opts.fast,
     reporter: opts.reporter,
+    namePattern: opts.namePattern,
     agent,
     colour,
     slowMs,

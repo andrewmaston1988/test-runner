@@ -1,11 +1,13 @@
-# Changes — 0.2.3
+# Changes — 0.2.4
 
-## Live terminal output
+## Run tests by name
 
-- On an interactive terminal, each test file now starts with a live spinner and streams individual tests as they finish, then rewrites the file header in place with its final status and millisecond duration. Long test names and slow-test paths are trimmed to stay on one line on screen while keeping full names in the log.
-- Plain tests whose event stream omits an explicit type are now counted and displayed properly instead of showing as zero tests.
+- A new `--name <pattern>` flag filters to tests whose name matches the pattern (node's own `--test-name-pattern`), on the normal live terminal or log output. On its own it searches every suite, same as `--all`, rather than being limited to the diff; add `--suite <name>` to narrow it to one suite.
 
-## Cleaner default output and logs
+## A log that keeps pace with the run
 
-- In default mode, runner housekeeping notes are diverted to a fresh run log each invocation, leaving standard output to suite headers, live test rows, compact totals (printed ahead of the slowest tests), and an aligned per-suite summary table.
-- Failed rows now colour only the mark and duration red so the test name stays easy to read, slow timings stand out in yellow, and failure details are included in the per-suite log with formatting stripped.
+- The per-run log file now gains each test's row as soon as it passes or fails, instead of only being written once at the very end. A file still in progress no longer shows a premature "passed" header in the log.
+
+## Developer convenience
+
+- `npm test` now runs the package's own suite, the same as `node bin/test-runner.mjs --all`.

@@ -234,7 +234,12 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
     function logText() {
       const lines = [];
       // Colour off and full detail: the log row is the stdout row minus ANSI.
-      for (const [key, record] of files) lines.push(...fileRows(key, record, { colour: false, slowMs }));
+      // A file still running has no real passed/ms yet, so its header is held
+      // back until it completes; its finished tests still show as they land.
+      for (const [key, record] of files) {
+        const fileLines = fileRows(key, record, { colour: false, slowMs });
+        lines.push(...(running.has(key) ? fileLines.slice(1) : fileLines));
+      }
       const failed = [...failedFiles];
       for (const key of failures.keys()) if (!failed.includes(key)) failed.push(key);
       for (const key of failed) lines.push("", ...failureBlock(key).map((line) => line.replace(/\[[0-9;]*m/g, "")));
