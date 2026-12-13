@@ -328,6 +328,11 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
             if (!failures.has(key)) failures.set(key, []);
             failures.get(key).push({ abs: file, chain, name: data.name, error: details.error });
           }
+          try {
+            writeAtomic(join(resultsDir, `${label}.log`), logText());
+          } catch {
+            // The end-of-run write still happens.
+          }
           // A terminal gets each test as it ends, so a long file is watchable; a pipe gets the file whole at its end.
           if (mode === "default" && tty && !suite) {
             if (live?.key === key) live.rows++;
