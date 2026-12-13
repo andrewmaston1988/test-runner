@@ -284,3 +284,42 @@ test("TEST_TTY streams live rows, rewrites the file header in place, and counts 
   assert.match(out, /^  ✓ plain test {2}12ms$/m);
   assert.ok(out.includes("\x1b[2A\r\x1b[2K✓ tests/live.test.mjs (1 tests) 25ms\x1b[2B\r"), out);
 });
+
+test("TEST_TTY rewrites each file's own header row in place, even once a second file is running concurrently", async (t) => {
+  const root = makeRoot(t);
+  const a = join(root, "tests", "a.test.mjs");
+  const b = join(root, "tests", "b.test.mjs");
+  const failure = { code: "ERR_TEST_FAILURE", failureType: "testCodeFailure" };
+
+  const out = await drain(
+    createReporter({ env: envFor(root, { TEST_TTY: "1" }), sleep: neverSleep }),
+    events([
+      dequeue(a), // solo: gets the spinner mark
+      dequeue(b), // joins while a is still running: a's header must not be forgotten
+      start(a, "ok-a", 0),
+      leaf("test:pass", a, "ok-a", 0, 10),
+      start(b, "ok-b", 0),
+      leaf("test:pass", b, "ok-b", 0, 20),
+      start(a, "boom", 0),
+      leaf("test:fail", a, "boom", 0, 5, failure),
+      complete(a, { passed: false, ms: 999 }),
+      complete(b, { ms: 50 }),
+    ]),
+  );
+
+  assert.match(out, /^⠋ tests\/a\.test\.mjs$/m);
+  assert.match(out, /^○ tests\/b\.test\.mjs$/m);
+  assert.match(out, /^  ✓ ok-a {2}10ms$/m);
+  assert.match(out, /^  ✓ ok-b {2}20ms$/m);
+  assert.match(out, /^  ✗ boom {2}5ms$/m);
+  // a's header sits 5 lines up (its own line plus the 4 lines printed since);
+  // b's sits 4 up once a's own redraw -- an overwrite, not a new line -- has happened.
+  assert.ok(
+    out.includes("\x1b[5A\r\x1b[2K✗ tests/a.test.mjs (2 tests) 999ms\x1b[5B\r"),
+    `a's header was not rewritten in place:\n${out}`,
+  );
+  assert.ok(
+    out.includes("\x1b[4A\r\x1b[2K✓ tests/b.test.mjs (1 tests) 50ms\x1b[4B\r"),
+    `b's header was not rewritten in place:\n${out}`,
+  );
+});

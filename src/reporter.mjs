@@ -112,7 +112,13 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
   const colour = env.TEST_COLOUR === "1";
   // A terminal row keeps to one line; the log keeps every name whole.
   const tty = env.TEST_TTY === "1";
-  let live = null;
+  // The header row each running file printed, as an absolute count of lines
+  // emitted before it -- not a count of rows for that file alone. Node runs
+  // files concurrently by default, so other files' lines land between a
+  // file's header and its completion; only an absolute offset survives that
+  // interleaving and still finds the right row to redraw.
+  const headerAt = new Map();
+  let totalLines = 0;
   const fit = (name) => (tty && name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1)}…` : name);
   const slowMs = slowMsFrom(env.SLOW_MS);
   // TEST_RUN_LABEL names the log, timings and in-flight records; TEST_RESULTS_DIR
@@ -253,10 +259,12 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
     function heartbeat() {
       if (running.size === 0) return null;
       if (mode === "default") {
-        if (!live) return null;
+        if (!tty || running.size !== 1) return null;
+        const [soloKey] = running.keys();
         // Spin the running file's mark in place: save the cursor, go up to the file's line, restore.
+        const up = totalLines - headerAt.get(soloKey);
         const frame = SPINNER[Math.floor((now() - startedAt) / SPIN_MS) % SPINNER.length];
-        return `\x1b7\x1b[${live.rows + 1}A\r${frame}\x1b8`;
+        return `\x1b7\x1b[${up}A\r${frame}\x1b8`;
       }
       const at = now();
       const elapsed = Math.round((at - startedAt) / 1000);
@@ -276,8 +284,10 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
           writeInFlight();
           // A terminal gets the file's line now, rewritten with its result when the file ends.
           if (mode !== "default" || !tty) return null;
-          live = running.size === 1 ? { key, rows: 0 } : null;
-          return `${live ? SPINNER[0] : "○"} ${key}\n`;
+          const solo = running.size === 1;
+          headerAt.set(key, totalLines);
+          totalLines += 1;
+          return `${solo ? SPINNER[0] : "○"} ${key}\n`;
         }
         case "test:complete": {
           if (!isFileLevel(data, cwd)) return null; // nested completes duplicate test:pass/fail
@@ -300,9 +310,8 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
           if (mode !== "default" && passed) return null;
           if (mode === "default" && tty) {
             const line = fileRows(key, record, { colour, slowMs })[0];
-            if (live?.key !== key) return `${line}\n`;
-            const up = live.rows + 1;
-            live = null;
+            const up = totalLines - headerAt.get(key);
+            headerAt.delete(key);
             return `\x1b[${up}A\r\x1b[2K${line}\x1b[${up}B\r`;
           }
           return `${fileRows(key, record, { colour, slowMs }).join("\n")}\n`;
@@ -340,7 +349,7 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
           }
           // A terminal gets each test as it ends, so a long file is watchable; a pipe gets the file whole at its end.
           if (mode === "default" && tty && !suite) {
-            if (live?.key === key) live.rows++;
+            totalLines += 1;
             return `${"  ".repeat(data.nesting + 1)}${row({ colour, slowMs }, { ok: passed, skipped, label: fit(data.name), text: `${Math.round(ms)}ms`, ms })}\n`;
           }
           return null;
@@ -372,9 +381,10 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
 
     try {
       while (true) {
+        const isSpinning = () => mode === "default" && tty && running.size === 1;
         if (!sleeper) {
           const elapsed = now() - startedAt;
-          const beat = live ? SPIN_MS : HEARTBEAT_MS;
+          const beat = isSpinning() ? SPIN_MS : HEARTBEAT_MS;
           const mark = (Math.floor(elapsed / beat) + 1) * beat;
           sleeper = sleep(Math.max(1, mark - elapsed), abort.signal).then(() => HEARTBEAT);
         }
@@ -392,9 +402,9 @@ export function createReporter({ now = Date.now, sleep = abortableSleep, env = p
         // Handle before pulling the next event: an async generator's next()
         // resumes its body synchronously, so pulling first would let the run
         // advance past state this event wrote.
-        const spinning = Boolean(live);
+        const spinning = isSpinning();
         const out = handle(value);
-        if (Boolean(live) !== spinning) sleeper = null; // the beat follows the spinner
+        if (isSpinning() !== spinning) sleeper = null; // the beat follows the spinner
         maybeFlushTimings();
         if (out) yield out;
         pending = iterator.next();
