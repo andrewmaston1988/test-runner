@@ -1,5 +1,5 @@
-// Kept temp roots are pruned before the next root is made: the newest few per
-// label survive, old ones go, and a root still being written to is never
+// Kept temp roots are pruned before the next root is made: the newest one per
+// label survives (TEST_KEEP_PER_LABEL, TEST_KEEP_DAYS raise it), old ones go, and a root still being written to is never
 // touched. All of it is best effort -- a prune that fails is a log line.
 
 import { test } from "node:test";
@@ -72,26 +72,30 @@ function tree(roots) {
   return { nodes, paths };
 }
 
-/** Prune `roots` at NOW and return what went. */
-function pruned(roots, options) {
+/** Prune `roots` at NOW and return what went. `env` is the process env the
+ *  prune sees (empty by default, so the developer's own settings never leak in);
+ *  the rest of `options` goes to the fake fs. */
+function pruned(roots, { env = {}, ...options } = {}) {
   const { nodes, paths } = tree(roots);
   const _fs = memFs(nodes, options);
   const lines = [];
-  pruneKeptRoots({ parent: PARENT, now: NOW, _fs, _log: (line) => lines.push(line) });
+  pruneKeptRoots({ parent: PARENT, now: NOW, _fs, _env: env, _log: (line) => lines.push(line) });
   return { _fs, lines, gone: (name) => _fs.nodes[paths[name]] === undefined };
 }
 
-test("the prune keeps the newest three roots with one label", () => {
-  const { gone } = pruned({
-    "swarm-000000": 25, "swarm-000001": 30, "swarm-000002": 35,
-    "swarm-000003": 40, "swarm-000004": 45,
-  });
-  assert.deepEqual([0, 1, 2, 3, 4].map((i) => gone(`swarm-00000${i}`)), [false, false, false, true, true]);
+const FIVE = {
+  "swarm-000000": 25, "swarm-000001": 30, "swarm-000002": 35,
+  "swarm-000003": 40, "swarm-000004": 45,
+};
+const goneOf = (result) => [0, 1, 2, 3, 4].map((i) => result.gone(`swarm-00000${i}`));
+
+test("the prune keeps only the newest root with one label", () => {
+  assert.deepEqual(goneOf(pruned(FIVE)), [false, true, true, true, true]);
 });
 
-test("a root older than three days goes even as its group's only root", () => {
-  const { gone } = pruned({ "py-AbC123": 96 });
-  assert.equal(gone("py-AbC123"), true);
+test("a root older than two days goes even as its group's only root", () => {
+  assert.equal(pruned({ "py-AbC123": 50 }).gone("py-AbC123"), true);
+  assert.equal(pruned({ "py-AbC123": 47 }).gone("py-AbC123"), false);
 });
 
 test("a root touched within a day survives and takes no keep slot", () => {
@@ -99,7 +103,33 @@ test("a root touched within a day survives and takes no keep slot", () => {
     "swarm-000000": 1, "swarm-000001": 30, "swarm-000002": 35, "swarm-000003": 40, "swarm-000004": 45,
   });
   assert.deepEqual([0, 1, 2, 3, 4].map((i) => gone(`swarm-00000${i}`)),
-    [false, false, false, false, true]);
+    [false, false, true, true, true]);
+});
+
+test("TEST_KEEP_PER_LABEL raises the per-label count, 0 keeps none", () => {
+  assert.deepEqual(goneOf(pruned(FIVE, { env: { TEST_KEEP_PER_LABEL: "3" } })),
+    [false, false, false, true, true]);
+  assert.deepEqual(goneOf(pruned(FIVE, { env: { TEST_KEEP_PER_LABEL: "0" } })),
+    [true, true, true, true, true]);
+});
+
+test("TEST_KEEP_DAYS moves the age cap, and the one-day guard still holds", () => {
+  const env = { TEST_KEEP_DAYS: "5" };
+  assert.equal(pruned({ "py-AbC123": 96 }, { env }).gone("py-AbC123"), false);
+  assert.equal(pruned({ "py-AbC123": 130 }, { env }).gone("py-AbC123"), true);
+  assert.equal(pruned({ "py-AbC123": 10 }, { env: { TEST_KEEP_DAYS: "0" } }).gone("py-AbC123"), false,
+    "a root touched within a day was pruned");
+});
+
+test("an unusable retention value is named and the default applies", () => {
+  for (const bad of ["lots", "-1", "NaN"]) {
+    const { lines, gone } = pruned(FIVE, { env: { TEST_KEEP_PER_LABEL: bad } });
+    assert.deepEqual(lines.slice(0, 1),
+      [`[test] ignoring TEST_KEEP_PER_LABEL=${bad}: want a number of 0 or more, using 1`]);
+    assert.deepEqual(goneOf({ gone }), [false, true, true, true, true]);
+  }
+  assert.deepEqual(pruned(FIVE, { env: { TEST_KEEP_PER_LABEL: "" } }).lines,
+    ["[test] pruned 4 kept temp roots (0 MB)"], "an empty value was reported");
 });
 
 test("a recent direct entry keeps an old root alive", () => {
@@ -123,7 +153,7 @@ test("a prune that fails is logged and the run still gets its root", async () =>
   const lines = [];
   let seen;
   const result = await withTempRoot(
-    { label: "probe", _fs, _tmpdir: () => "tmp", _now: () => NOW, _log: (line) => lines.push(line) },
+    { label: "probe", _fs, _tmpdir: () => "tmp", _now: () => NOW, _env: {}, _log: (line) => lines.push(line) },
     (tempEnv) => { seen = tempEnv; return { ok: true }; },
   );
   assert.deepEqual(result, { ok: true }, "the prune changed the run's result");
@@ -145,7 +175,7 @@ test("each label's keep count is its own", () => {
   assert.deepEqual(
     ["swarm-000000", "swarm-000001", "swarm-000002", "swarm-000003",
       "pipeline_core_-000000", "pipeline_core_-000001", "pipeline_core_-000002", "pipeline_core_-000003"].map(gone),
-    [false, false, false, true, false, false, false, true]);
+    [false, true, true, true, false, true, true, true]);
 });
 
 test("files, names without a six-character suffix and other parents are untouched", () => {
@@ -154,7 +184,7 @@ test("files, names without a six-character suffix and other parents are untouche
   const outside = join("elsewhere", "test-runner", "swarm-XyZ789");
   nodes[outside] = { dir: true, mtimeMs: NOW - 200 * HOUR, size: 0 };
   const _fs = memFs(nodes);
-  pruneKeptRoots({ parent: PARENT, now: NOW, _fs });
+  pruneKeptRoots({ parent: PARENT, now: NOW, _fs, _env: {} });
   assert.equal(_fs.nodes[paths["swarm-AbC123"]], undefined, "a candidate root was not pruned");
   assert.ok(_fs.nodes[paths["keep-me"]], "a name without a six-character suffix was pruned");
   assert.ok(_fs.nodes[join(PARENT, "notes.txt")], "a file was pruned");
@@ -170,7 +200,7 @@ test("a root that cannot be removed is logged and the rest still go", async () =
   const _fs = memFs(nodes, { rmError: busy });
   const lines = [];
   const result = await withTempRoot(
-    { label: "probe", _fs, _tmpdir: () => "tmp", _now: () => NOW, _log: (line) => lines.push(line) },
+    { label: "probe", _fs, _tmpdir: () => "tmp", _now: () => NOW, _env: {}, _log: (line) => lines.push(line) },
     () => ({ ok: true }),
   );
   assert.deepEqual(result, { ok: true }, "the run did not finish");
@@ -178,7 +208,7 @@ test("a root that cannot be removed is logged and the rest still go", async () =
   assert.equal(_fs.nodes[join(PARENT, "swarm-000004")], undefined, "a later removal was skipped");
   assert.deepEqual(lines, [
     `[test] could not prune temp root ${busy} (EBUSY)`,
-    "[test] pruned 1 kept temp roots (0 MB)",
+    "[test] pruned 3 kept temp roots (0 MB)",
   ]);
 });
 
@@ -186,7 +216,7 @@ test("the prune runs before the new root is made", async () => {
   const { nodes } = tree({});
   const _fs = memFs(nodes);
   await withTempRoot(
-    { label: "probe", _fs, _tmpdir: () => "tmp", _now: () => NOW },
+    { label: "probe", _fs, _tmpdir: () => "tmp", _now: () => NOW, _env: {} },
     () => ({ ok: true }),
   );
   const read = _fs.calls.findIndex(([kind, path]) => kind === "read" && path === PARENT);
@@ -198,8 +228,7 @@ test("the prune runs before the new root is made", async () => {
 
 test("removals print one prune line and nothing prints none", () => {
   const { lines } = pruned({
-    "swarm-000000": 25, "swarm-000001": 30, "swarm-000002": 35,
-    "swarm-000003": { age: 40, entry: 40, size: 2 * 1024 * 1024 },
+    "swarm-000000": 25, "swarm-000001": { age: 30, entry: 30, size: 2 * 1024 * 1024 },
   });
   assert.deepEqual(lines, ["[test] pruned 1 kept temp roots (2 MB)"]);
   assert.deepEqual(pruned({ "swarm-000000": 25 }).lines, []);
@@ -211,7 +240,7 @@ test("a link inside a kept root is counted as a link, never followed", () => {
   nodes[link] = { dir: false, link: paths["swarm-AbC123"], mtimeMs: NOW, size: 0 };
   const _fs = memFs(nodes);
   const lines = [];
-  pruneKeptRoots({ parent: PARENT, now: NOW, _fs, _log: (line) => lines.push(line) });
+  pruneKeptRoots({ parent: PARENT, now: NOW, _fs, _env: {}, _log: (line) => lines.push(line) });
   assert.equal(_fs.calls.some(([kind, path]) => kind === "read" && path === link), false,
     "the size walk descended into a link");
   assert.equal(_fs.nodes[paths["swarm-AbC123"]], undefined, "the aged root was not pruned");

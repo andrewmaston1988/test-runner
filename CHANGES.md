@@ -1,5 +1,6 @@
-# Changes — 0.2.5
+# Changes — 0.2.6
 
-## Terminal output
+## Kept temp folders
 
-- On a terminal, a file's running line could get left behind as soon as another file started running at the same time. When that happened, the file's final pass/fail result printed as a new line wherever the output currently was, instead of overwriting its own running line in place — appearing stuck mid-way through another file's test list. Every running file's line is now overwritten correctly, however many files are running together.
+- A failed run's leftover temp folder is now kept for less time and in smaller numbers: only the newest one per suite, and only for two days, where it used to be the newest three for three days. A few failing runs in a row no longer fill the disk with gigabytes of evidence.
+- Two new environment variables set how much is kept. `TEST_KEEP_PER_LABEL` is how many folders to keep per suite (`0` keeps none), and `TEST_KEEP_DAYS` is how many days to keep them. A value that is not a number of 0 or more is named in the output and the default is used. A folder written to within the last day is still never removed.

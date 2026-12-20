@@ -15,10 +15,13 @@ const TEMP_VARS = ["TEMP", "TMP", "TMPDIR"];
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** Kept roots: the newest few failures per label are enough to compare, and a
- *  failure nobody looked at within a few days is not going to be. */
-export const KEEP_PER_LABEL = 3;
-export const MAX_AGE_DAYS = 3;
+/** Kept roots: the newest failure per label is the one being looked at, and one
+ *  nobody opened within two days is not going to be. A failed run can leave
+ *  gigabytes, so the defaults lean small; the env vars below raise them. */
+export const DEFAULT_KEEP_PER_LABEL = 1;
+export const DEFAULT_MAX_AGE_DAYS = 2;
+export const KEEP_PER_LABEL_VAR = "TEST_KEEP_PER_LABEL";
+export const MAX_AGE_DAYS_VAR = "TEST_KEEP_DAYS";
 
 /** A root written to this recently may still belong to a live run; deleting it
  *  mid-run would take its evidence with it. */
@@ -80,11 +83,32 @@ function sizeOf(fs, path) {
   return total;
 }
 
+/** A retention limit from `env`: unset or empty is the default, and a value
+ *  that is not a number of 0 or more is a log line plus the default, never a
+ *  failed run. */
+function limitFrom(env, name, fallback, _log) {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (Number.isFinite(value) && value >= 0) return value;
+  _log(`[test] ignoring ${name}=${raw}: want a number of 0 or more, using ${fallback}`);
+  return fallback;
+}
+
 /** Remove kept roots under `parent` that are too old, or beyond the newest
- *  `KEEP_PER_LABEL` sharing their label. A root touched within
- *  `MIN_AGE_HOURS` is left alone and takes no slot. Best effort: a root that
- *  cannot be read is kept, one that cannot be removed is a log line. */
-export function pruneKeptRoots({ parent, now = Date.now(), _fs = nodeFs, _log = () => {} }) {
+ *  `TEST_KEEP_PER_LABEL` (default 1) sharing their label; `TEST_KEEP_DAYS`
+ *  (default 2) is the age cap. A root touched within `MIN_AGE_HOURS` is left
+ *  alone and takes no slot. Best effort: a root that cannot be read is kept,
+ *  one that cannot be removed is a log line. */
+export function pruneKeptRoots({
+  parent,
+  now = Date.now(),
+  _fs = nodeFs,
+  _env = process.env,
+  _log = () => {},
+}) {
+  const keepPerLabel = limitFrom(_env, KEEP_PER_LABEL_VAR, DEFAULT_KEEP_PER_LABEL, _log);
+  const maxAgeDays = limitFrom(_env, MAX_AGE_DAYS_VAR, DEFAULT_MAX_AGE_DAYS, _log);
   const groups = new Map();
   for (const entry of _fs.readdirSync(parent, { withFileTypes: true })) {
     const name = typeof entry === "string" ? entry : entry.name;
@@ -111,7 +135,7 @@ export function pruneKeptRoots({ parent, now = Date.now(), _fs = nodeFs, _log = 
     for (const root of group) {
       const age = now - root.touched;
       if (age < MIN_AGE_HOURS * HOUR_MS) continue;
-      if (kept < KEEP_PER_LABEL && age <= MAX_AGE_DAYS * DAY_MS) {
+      if (kept < keepPerLabel && age <= maxAgeDays * DAY_MS) {
         kept++;
         continue;
       }
@@ -139,6 +163,7 @@ export async function withTempRoot({
   _fs = nodeFs,
   _tmpdir = tmpdir,
   _now = Date.now,
+  _env = process.env,
   _log = () => {},
 }, fn) {
   if (TEMP_VARS.some((name) => runEnv[name] !== undefined)) return fn({});
@@ -153,7 +178,7 @@ export async function withTempRoot({
 
   // Outside the root-making try: an error here must not cost the run its root.
   try {
-    pruneKeptRoots({ parent, now: _now(), _fs, _log });
+    pruneKeptRoots({ parent, now: _now(), _fs, _env, _log });
   } catch (err) {
     _log(`[test] ${label}: could not prune kept temp roots (${err.code ?? err.message})`);
   }
